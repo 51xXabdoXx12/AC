@@ -18,7 +18,7 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, "frozen", False):                              # packaged: the install folder may be read-only (Program Files)
-    DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ClipCutter")
+    DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ملخصين الجدد")
 else:
     DATA_DIR = HERE
 if getattr(sys, "frozen", False):                              # packaged .exe: use the ffmpeg shipped inside it
@@ -180,7 +180,7 @@ def ensure_ffmpeg(parent=None):
 
 # ------------------------------------------------------------ Auto-update (GitHub Releases or any HTTPS host)
 APP_VERSION = "1.0.0"          # raise this number for every release you publish
-UPDATE_URL = ""                # e.g. "https://github.com/USER/REPO/releases/latest/download/version.json"  (empty = updates off)
+UPDATE_URL = "https://github.com/51xXabdoXx12/AC/releases/latest/download/version.json"                # e.g. "https://github.com/USER/REPO/releases/latest/download/version.json"  (empty = updates off)
 
 def ver_tuple(v):
     t = [int(x) for x in re.findall(r"\d+", str(v))]
@@ -1150,7 +1150,7 @@ QSlider::handle:horizontal { background:#eff0f1; width:10px; margin:-5px 0; bord
 class Main(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("ClipCutter"); self.resize(1280, 880); self.setAcceptDrops(True)
+        self.setWindowTitle("ملخصين الجدد"); self.resize(1280, 880); self.setAcceptDrops(True)
         self.path, self.audio, self.proc, self.loader, self.pproc, self.fps = None, None, None, None, None, 0.0
         self.last_pos, self.last_wall, self.hold_until = 0, 0.0, 0.0
         self.silence_after, self.silence_sel = None, (set(), 'v')
@@ -1533,7 +1533,7 @@ class Main(QMainWindow):
         self.vad_probs = res; self.apply_speech(self.vad_segments())
 
     def apply_speech(self, segs):
-        if not segs: return QMessageBox.information(self, "ClipCutter", "ماكو كلام ينسمع. نزّل حد الكلام (أو حد الصمت).")
+        if not segs: return QMessageBox.information(self, "ملخصين الجدد", "ماكو كلام ينسمع. نزّل حد الكلام (أو حد الصمت).")
         tl = self.tl
         if self.silence_after is not None and tl.undo_stack and tl.snap() == self.silence_after:
             tl.undo(); tl.sel, tl.sel_tr = set(self.silence_sel[0]), self.silence_sel[1]     # re-apply on the original, not on the cut result
@@ -1541,7 +1541,7 @@ class Main(QMainWindow):
             self.silence_sel = (set(tl.sel), tl.sel_tr)
         had_sel = any(i < len(tl.v) and not tl.v[i][2] for i in tl.sel)
         n = tl.remove_silence(segs)
-        if n < 0: return QMessageBox.information(self, "ClipCutter", "ماكو شي أسويه (المسار مقفل، أو رح يشيل كل شي).")
+        if n < 0: return QMessageBox.information(self, "ملخصين الجدد", "ماكو شي أسويه (المسار مقفل، أو رح يشيل كل شي).")
         self.silence_after = tl.snap()
         if not had_sel: self.fit()
         self.status.setText(f"انشال الصمت من {n} مقطع" + (" (المحدد)" if had_sel else " (كل المقاطع)"))
@@ -1656,7 +1656,7 @@ class Main(QMainWindow):
 
     def choose_format(self):
         """Dialog: output type + video quality. Returns the chosen EXPORT_FORMATS entry (or None); the quality goes to self.export_h."""
-        st = QSettings("ClipCutter", "ClipCutter")
+        st = QSettings("ملخصين الجدد", "ملخصين الجدد")
         d = QDialog(self)
         d.setWindowTitle("إعدادات التصدير")
         d.setLayoutDirection(Qt.RightToLeft)
@@ -1696,7 +1696,7 @@ class Main(QMainWindow):
         return EXPORT_FORMATS[cb.currentIndex()]
 
     def ask_save_path(self, fmt, base):
-        ext = fmt[1]; st = QSettings("ClipCutter", "ClipCutter")
+        ext = fmt[1]; st = QSettings("ملخصين الجدد", "ملخصين الجدد")
         folder = st.value("export/dir", "", type=str)                  # last export folder, else next to the video
         if not folder or not os.path.isdir(folder): folder = os.path.dirname(self.path)
         stem = os.path.splitext(os.path.basename(self.path))[0]       # default name = video name + _summary / _part
