@@ -187,15 +187,27 @@ def ver_tuple(v):
     while t and t[-1] == 0: t.pop()                          # "1.0" == "1.0.0"
     return tuple(t)
 
+def url_ready(url):
+    """True when the file can really be downloaded right now (a brand-new GitHub release needs a few minutes to
+    reach every server, and until then the zip answers 404)."""
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "ClipCutter-updater", "Range": "bytes=0-0"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r: return r.status in (200, 206)
+    except Exception: return False
+
 def fetch_update_info():
-    """version.json as a dict if a NEWER version is published, else None. Raises on network problems."""
+    """version.json as a dict if a NEWER version is published, else None. info["_pending"] is True when the new
+    version is announced but its zip is not downloadable yet. Raises on network problems."""
     import urllib.request
     if not UPDATE_URL.lower().startswith("https://"): return None
-    req = urllib.request.Request(UPDATE_URL, headers={"User-Agent": "ClipCutter-updater"})
+    url = UPDATE_URL + ("&" if "?" in UPDATE_URL else "?") + "_=" + str(int(time.time()))      # skip stale caches
+    req = urllib.request.Request(url, headers={"User-Agent": "ClipCutter-updater", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=8) as r:
         info = json.loads(r.read(1 << 20).decode("utf-8-sig"))
     if (ver_tuple(info.get("version", "0")) > ver_tuple(APP_VERSION)
             and str(info.get("url", "")).lower().startswith("https://") and info.get("sha256")):
+        info["_pending"] = not url_ready(info["url"])
         return info
     return None
 
@@ -205,28 +217,54 @@ class UpdateChecker(QThread):
         try: self.found.emit(fetch_update_info())
         except Exception as e: self.found.emit(f"{type(e).__name__}: {e}")
 
+class BadHash(Exception): pass
+
 class UpdateDownloader(QThread):
     progress = Signal(int)
+    note = Signal(str)                                      # status line for the dialog
     done = Signal(object)                                   # folder with the unzipped update | "cancelled" | error text
+    DELAYS = (4, 8, 15, 30)                                 # seconds before each retry (a new release can take minutes to appear)
     def __init__(self, info): super().__init__(); self.info = info; self.stop = False
-    def run(self):
+
+    def download(self, dest):
         import urllib.request
-        dest = os.path.join(tempfile.gettempdir(), "clipcutter_update.zip")
-        try:
-            h = hashlib.sha256()
-            req = urllib.request.Request(self.info["url"], headers={"User-Agent": "ClipCutter-updater"})
-            with urllib.request.urlopen(req, timeout=20) as r, open(dest, "wb") as f:
-                total, got = int(r.headers.get("Content-Length") or 0), 0
-                while not self.stop:
-                    b = r.read(1 << 16)
-                    if not b: break
-                    f.write(b); h.update(b); got += len(b)
-                    if total: self.progress.emit(min(100, int(got * 100 / total)))
+        h = hashlib.sha256()
+        req = urllib.request.Request(self.info["url"], headers={"User-Agent": "ClipCutter-updater", "Cache-Control": "no-cache"})
+        with urllib.request.urlopen(req, timeout=20) as r, open(dest, "wb") as f:
+            total, got = int(r.headers.get("Content-Length") or 0), 0
+            while not self.stop:
+                b = r.read(1 << 16)
+                if not b: break
+                f.write(b); h.update(b); got += len(b)
+                if total: self.progress.emit(min(100, int(got * 100 / total)))
+        if not self.stop and h.hexdigest() != str(self.info.get("sha256", "")).lower():
+            raise BadHash("ملف التحديث لسه مو مكتمل بالسيرفر أو تالف (sha256).")
+
+    def run(self):
+        import urllib.error
+        dest = os.path.join(tempfile.gettempdir(), "clipcutter_update.zip"); err = ""
+        for attempt in range(len(self.DELAYS) + 1):
+            if attempt:
+                self.progress.emit(0); self.note.emit(f"الملف لسه يتجهز بالسيرفر… إعادة المحاولة ({attempt}/{len(self.DELAYS)})")
+                for _ in range(int(self.DELAYS[attempt - 1] * 5)):
+                    if self.stop: break
+                    time.sleep(0.2)
             if self.stop: return self.done.emit("cancelled")
-            if h.hexdigest() != str(self.info.get("sha256", "")).lower():
-                os.remove(dest); return self.done.emit("ملف التحديث تالف أو مو مطابق للتوقيع (sha256).")
-            self.done.emit(stage_update(dest, os.path.basename(sys.executable)))
-        except Exception as e: self.done.emit(f"{type(e).__name__}: {e}")
+            try:
+                self.download(dest)
+                if self.stop: return self.done.emit("cancelled")
+                self.note.emit("دا يجهّز الملفات…")
+                return self.done.emit(stage_update(dest, os.path.basename(sys.executable)))
+            except urllib.error.HTTPError as e:                 # not there yet (404/403) or server busy: try again
+                err = f"HTTPError: HTTP Error {e.code}: {e.reason}"
+                if not (e.code in (403, 404, 408, 425, 429) or e.code >= 500): break
+            except (urllib.error.URLError, TimeoutError, ConnectionError, BadHash) as e:
+                err = f"{type(e).__name__}: {e}"
+            except Exception as e:                              # unzip problems etc.: retrying will not help
+                return self.done.emit(f"{type(e).__name__}: {e}")
+        try: os.remove(dest)
+        except OSError: pass
+        self.done.emit(err or "فشل التنزيل")
 def stage_update(zip_path, exe_name):
     """Unzip the update into a short temp folder (done BEFORE the program closes, so any error is shown to the
     person). Keeps the installed exe's current file name. Returns the folder to copy from."""
@@ -1209,7 +1247,7 @@ class Main(QMainWindow):
         self.thr, self.minsil, self.pad = spin(-35, -80, 0, 1, " dB", 1), spin(0.004, 0.001, 10, 0.01, " s", 3), spin(0.090, 0, 1, 0.001, " s", 3)
         self.ai_thr = spin(0.5, 0.01, 0.95, 0.01, "")
         self.ai_thr.setToolTip("أعلى = أشد (يحذف أكثر). أقل = يخلّي أكثر.")
-        self.engine = QComboBox(); self.engine.addItems(["الطاقة الصوتية (dB)", "ذكاء اصطناعي (Silero VAD)"]); self.engine.setFocusPolicy(Qt.NoFocus)
+        self.engine = QComboBox(); self.engine.addItems(["dB", "Silero VAD"]); self.engine.setFocusPolicy(Qt.NoFocus)
         self.engine.currentIndexChanged.connect(self.engine_changed)
         self.lbl_thr, self.lbl_ai = QLabel("حد الصمت"), QLabel("حد الكلام")
         self.row_thr, self.row_ai = row(self.lbl_thr, self.thr), row(self.lbl_ai, self.ai_thr)
@@ -1364,6 +1402,9 @@ class Main(QMainWindow):
         if res is None:
             if manual: QMessageBox.information(self, "التحديث", f"أنت على آخر إصدار ({APP_VERSION}).")
             return
+        if res.get("_pending"):                                 # announced, but the zip is not downloadable yet
+            if manual: QMessageBox.information(self, "التحديث", f"الإصدار {res['version']} اننشر، بس ملفه لسه يتجهز بالسيرفر (ياخذ كم دقيقة).\nجرّب مرة ثانية بعد شوي.")
+            return
         if not (getattr(sys, "frozen", False) and platform.system() == "Windows"):
             if manual: QMessageBox.information(self, "التحديث", f"يوجد إصدار جديد {res['version']}.\nالتحديث التلقائي يشتغل بنسخة الـ exe فقط.")
             return
@@ -1378,7 +1419,7 @@ class Main(QMainWindow):
         dlg = QProgressDialog("دا ينزّل التحديث…", "إلغاء", 0, 100, self)
         dlg.setWindowTitle("التحديث"); dlg.setWindowModality(Qt.WindowModal); dlg.setMinimumDuration(0); dlg.setAutoClose(False); dlg.setValue(0)
         self.upd_dl = UpdateDownloader(res)
-        self.upd_dl.progress.connect(lambda v: (dlg.setValue(v), dlg.setLabelText("دا يجهّز الملفات…" if v >= 100 else "دا ينزّل التحديث…")))
+        self.upd_dl.progress.connect(dlg.setValue); self.upd_dl.note.connect(dlg.setLabelText)
         dlg.canceled.connect(lambda: setattr(self.upd_dl, "stop", True))
         self.upd_dl.done.connect(lambda r: self.update_downloaded(r, dlg))
         self.upd_dl.start()
