@@ -1937,15 +1937,21 @@ class ProjectPicker(QDialog):
 
     def new_video(self):
         self.choice = ("video", None); self.accept()
+    def app_icon():
+        """Finds the icon next to main.py, inside the PyInstaller package, or next to the exe."""
+        for base in (getattr(sys, "_MEIPASS", None), HERE, os.path.dirname(sys.executable)):
+            if not base: continue
+            for name in ("Screenshot_8.png", "icon.ico"):
+                p = os.path.join(base, name)
+                if os.path.exists(p): return QIcon(p)
+        return QIcon()
 if __name__ == "__main__":
     QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedStates))    # Latin digits + "." in every number field
     app = QApplication(sys.argv); app.setStyle("Fusion"); app.setStyleSheet(DARK)
-
-    icon_path = os.path.join(HERE, "Screenshot_8.png")      # next to main.py, or inside the package (--add-data)
-    if os.path.exists(icon_path): app.setWindowIcon(QIcon(icon_path))      # title bar + taskbar + every dialog
-    if platform.system() == "Windows":                      # own taskbar identity, so the icon is not grouped under Python
+    app.setWindowIcon(app_icon())
+    if platform.system() == "Windows":
         try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ClipCutter.App")
-        except Exception: pass    
+        except Exception: pass
     app.setLayoutDirection(Qt.RightToLeft)                  # Arabic UI (the timeline / transport are forced back to LTR)
     try:                                                    # Arabic texts for the standard buttons (OK / Cancel / Yes / No ...)
         from PySide6.QtCore import QTranslator, QLibraryInfo
