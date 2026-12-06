@@ -1937,6 +1937,7 @@ class ProjectPicker(QDialog):
 
     def new_video(self):
         self.choice = ("video", None); self.accept()
+
     def app_icon():
         """Finds the icon next to main.py, inside the PyInstaller package, or next to the exe."""
         for base in (getattr(sys, "_MEIPASS", None), HERE, os.path.dirname(sys.executable)):
@@ -1945,10 +1946,15 @@ class ProjectPicker(QDialog):
                 p = os.path.join(base, name)
                 if os.path.exists(p): return QIcon(p)
         return QIcon()
+
 if __name__ == "__main__":
     QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedStates))    # Latin digits + "." in every number field
     app = QApplication(sys.argv); app.setStyle("Fusion"); app.setStyleSheet(DARK)
-    app.setWindowIcon(app_icon())
+    icon = QIcon()
+    for base in (getattr(sys, "_MEIPASS", None), HERE, os.path.dirname(sys.executable)):
+        p = os.path.join(base or "", "Screenshot_8.png")
+        if base and os.path.exists(p): icon = QIcon(p); break
+    app.setWindowIcon(icon)
     if platform.system() == "Windows":
         try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ClipCutter.App")
         except Exception: pass
