@@ -6,7 +6,7 @@ import ctypes, glob, hashlib, math, os, platform, shutil, subprocess, sys, tempf
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.ffmpeg*=false")   # hide harmless FFmpeg/MFT log noise
 import numpy as np
 from PySide6.QtCore import Qt, QUrl, QRectF, QPointF, QLineF, QRect, Signal, QTimer, QProcess, QThread, QLocale, QSettings
-from PySide6.QtGui import QPainter, QColor, QPen, QPolygonF, QKeySequence, QShortcut
+from PySide6.QtGui import QPainter, QColor, QPen, QPolygonF, QKeySequence, QShortcut, QIcon
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QFileDialog, QScrollArea, QSlider, QLabel, QMenu, QDoubleSpinBox, QInputDialog,
                                QMessageBox, QStackedLayout, QButtonGroup, QComboBox, QToolButton, QCheckBox, QFrame, QStyle,
@@ -179,7 +179,7 @@ def ensure_ffmpeg(parent=None):
     return True
 
 # ------------------------------------------------------------ Auto-update (GitHub Releases or any HTTPS host)
-APP_VERSION = "1.0.0"          # raise this number for every release you publish
+APP_VERSION = "1.0.3"          # raise this number for every release you publish
 UPDATE_URL = "https://github.com/51xXabdoXx12/AC/releases/latest/download/version.json"                # e.g. "https://github.com/USER/REPO/releases/latest/download/version.json"  (empty = updates off)
 
 def ver_tuple(v):
@@ -207,7 +207,7 @@ class UpdateChecker(QThread):
 
 class UpdateDownloader(QThread):
     progress = Signal(int)
-    done = Signal(object)                                   # path of the verified zip | "cancelled" | error text
+    done = Signal(object)                                   # folder with the unzipped update | "cancelled" | error text
     def __init__(self, info): super().__init__(); self.info = info; self.stop = False
     def run(self):
         import urllib.request
@@ -225,41 +225,43 @@ class UpdateDownloader(QThread):
             if self.stop: return self.done.emit("cancelled")
             if h.hexdigest() != str(self.info.get("sha256", "")).lower():
                 os.remove(dest); return self.done.emit("ملف التحديث تالف أو مو مطابق للتوقيع (sha256).")
-            self.done.emit(dest)
+            self.done.emit(stage_update(dest, os.path.basename(sys.executable)))
         except Exception as e: self.done.emit(f"{type(e).__name__}: {e}")
+def stage_update(zip_path, exe_name):
+    """Unzip the update into a short temp folder (done BEFORE the program closes, so any error is shown to the
+    person). Keeps the installed exe's current file name. Returns the folder to copy from."""
+    import zipfile
+    stage = os.path.join(tempfile.gettempdir(), "ccu")
+    shutil.rmtree(stage, ignore_errors=True); os.makedirs(stage)
+    root = os.path.realpath(stage)
+    with zipfile.ZipFile(zip_path) as z:
+        for info in z.infolist():
+            name = info.filename.replace("\\", "/").lstrip("/")        # zips made by PowerShell use backslashes
+            if not name: continue
+            dest = os.path.realpath(os.path.join(stage, *name.split("/")))
+            if os.path.commonpath([root, dest]) != root: raise ValueError("مسار غير آمن داخل ملف التحديث: " + info.filename)
+            if name.endswith("/"): os.makedirs(dest, exist_ok=True); continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with z.open(info) as src, open(dest, "wb") as out: shutil.copyfileobj(src, out)
+    kids = os.listdir(stage)
+    if len(kids) == 1 and os.path.isdir(os.path.join(stage, kids[0])): stage = os.path.join(stage, kids[0])
+    exes = [f for f in os.listdir(stage) if f.lower().endswith(".exe")]
+    if len(exes) == 1 and exes[0] != exe_name: os.replace(os.path.join(stage, exes[0]), os.path.join(stage, exe_name))
+    try: os.remove(zip_path)
+    except OSError: pass
+    return stage
 
-# Runs AFTER the program exits (a running .exe cannot overwrite itself): waits, unzips, copies over the install
-# folder (keeping the exe's current name), then starts the program again. Errors go to %TEMP%\clipcutter_update.log
-UPDATER_PS1 = r"""param([int]$ProcId, [string]$Zip, [string]$Dir, [string]$Exe)
-$ErrorActionPreference = "Stop"
-try {
-    try { Wait-Process -Id $ProcId -Timeout 60 -ErrorAction SilentlyContinue } catch {}
-    Start-Sleep -Milliseconds 700
-    $tmp = Join-Path $env:TEMP ("cc_upd_" + [guid]::NewGuid().ToString("N"))
-    Expand-Archive -LiteralPath $Zip -DestinationPath $tmp -Force
-    $kids = @(Get-ChildItem -LiteralPath $tmp)
-    $src = $tmp
-    if ($kids.Count -eq 1 -and $kids[0].PSIsContainer) { $src = $kids[0].FullName }
-    $leaf = Split-Path $Exe -Leaf
-    $exes = @(Get-ChildItem -LiteralPath $src -Filter *.exe -File)
-    if ($exes.Count -eq 1 -and $exes[0].Name -ne $leaf) { Rename-Item -LiteralPath $exes[0].FullName -NewName $leaf }
-    robocopy $src $Dir /E /IS /IT /R:5 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
-    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $Zip -Force -ErrorAction SilentlyContinue
-} catch {
-    $_ | Out-String | Set-Content -Path (Join-Path $env:TEMP "clipcutter_update.log") -Encoding UTF8
-}
-Start-Process -FilePath $Exe
-"""
+def updater_command(stage, exe):
+    """One cmd line, run after we exit: wait a moment, copy over the install folder (robocopy retries files that are
+    still locked for up to 30 s each), then start the program again. Output goes to %TEMP%\\clipcutter_update.log"""
+    dst = os.path.dirname(exe); log = os.path.join(tempfile.gettempdir(), "clipcutter_update.log")
+    inner = (f'ping -n 3 127.0.0.1 >nul & robocopy "{stage}" "{dst}" /E /IS /IT /R:30 /W:1 /NFL /NDL /NJH /NP >"{log}" 2>&1'
+             f' & start "" "{exe}" & rmdir /s /q "{stage}"')
+    return f'cmd.exe /d /s /c "{inner}"'
 
-def launch_updater(zip_path):
-    ps = os.path.join(tempfile.gettempdir(), "clipcutter_update.ps1")
-    with open(ps, "w", encoding="utf-8-sig") as f: f.write(UPDATER_PS1)          # BOM: PowerShell reads it as UTF-8
-    exe = sys.executable
-    subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps,
-                      "-ProcId", str(os.getpid()), "-Zip", zip_path, "-Dir", os.path.dirname(exe), "-Exe", exe],
-                     creationflags=0x00000008 | 0x00000200, close_fds=True)       # DETACHED_PROCESS | NEW_PROCESS_GROUP
+def launch_updater(stage):
+    subprocess.Popen(updater_command(stage, sys.executable), creationflags=0x08000000 | 0x00000200, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def load_audio(path):
     p = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(SR),
@@ -1376,7 +1378,7 @@ class Main(QMainWindow):
         dlg = QProgressDialog("دا ينزّل التحديث…", "إلغاء", 0, 100, self)
         dlg.setWindowTitle("التحديث"); dlg.setWindowModality(Qt.WindowModal); dlg.setMinimumDuration(0); dlg.setAutoClose(False); dlg.setValue(0)
         self.upd_dl = UpdateDownloader(res)
-        self.upd_dl.progress.connect(dlg.setValue)
+        self.upd_dl.progress.connect(lambda v: (dlg.setValue(v), dlg.setLabelText("دا يجهّز الملفات…" if v >= 100 else "دا ينزّل التحديث…")))
         dlg.canceled.connect(lambda: setattr(self.upd_dl, "stop", True))
         self.upd_dl.done.connect(lambda r: self.update_downloaded(r, dlg))
         self.upd_dl.start()
@@ -1384,7 +1386,7 @@ class Main(QMainWindow):
     def update_downloaded(self, res, dlg):
         dlg.close()
         if res == "cancelled": return
-        if not (isinstance(res, str) and os.path.exists(res)):
+        if not (isinstance(res, str) and os.path.isdir(res)):
             return QMessageBox.critical(self, "التحديث", f"فشل تنزيل التحديث:\n{res}")
         try: launch_updater(res)
         except OSError as e: return QMessageBox.critical(self, "التحديث", f"تعذر تشغيل المحدّث:\n{e}")
@@ -1938,6 +1940,12 @@ class ProjectPicker(QDialog):
 if __name__ == "__main__":
     QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedStates))    # Latin digits + "." in every number field
     app = QApplication(sys.argv); app.setStyle("Fusion"); app.setStyleSheet(DARK)
+
+    icon_path = os.path.join(HERE, "Screenshot_8.png")      # next to main.py, or inside the package (--add-data)
+    if os.path.exists(icon_path): app.setWindowIcon(QIcon(icon_path))      # title bar + taskbar + every dialog
+    if platform.system() == "Windows":                      # own taskbar identity, so the icon is not grouped under Python
+        try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ClipCutter.App")
+        except Exception: pass    
     app.setLayoutDirection(Qt.RightToLeft)                  # Arabic UI (the timeline / transport are forced back to LTR)
     try:                                                    # Arabic texts for the standard buttons (OK / Cancel / Yes / No ...)
         from PySide6.QtCore import QTranslator, QLibraryInfo
