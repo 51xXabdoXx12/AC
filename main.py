@@ -10,7 +10,7 @@ from PySide6.QtGui import QPainter, QColor, QPen, QPolygonF, QKeySequence, QShor
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QFileDialog, QScrollArea, QSlider, QLabel, QMenu, QDoubleSpinBox, QInputDialog,
                                QMessageBox, QStackedLayout, QButtonGroup, QComboBox, QToolButton, QCheckBox, QFrame, QStyle,
-                               QDialog, QDialogButtonBox, QListWidget, QListWidgetItem, QProgressBar, QProgressDialog)
+                              QDialog, QDialogButtonBox, QListWidget, QListWidgetItem, QProgressBar, QProgressDialog, QLineEdit)
 import json, re
 from datetime import datetime
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaMetaData
@@ -179,7 +179,7 @@ def ensure_ffmpeg(parent=None):
     return True
 
 # ------------------------------------------------------------ Auto-update (GitHub Releases or any HTTPS host)
-APP_VERSION = "1.0.5"          # raise this number for every release you publish
+APP_VERSION = "1.0.6"          # raise this number for every release you publish
 UPDATE_URL = "https://github.com/51xXabdoXx12/AC/releases/latest/download/version.json"                # e.g. "https://github.com/USER/REPO/releases/latest/download/version.json"  (empty = updates off)
 
 def ver_tuple(v):
@@ -373,18 +373,24 @@ def probe_streams(path):
     return "video" in kinds, "audio" in kinds
 
 def build_export_filter(v, a, want_v, want_a, height=0):
-    """ffmpeg filter graph: trims each range, uses split/asplit because each input can be used once.
+    """ffmpeg filter graph. Each range is (start, end, input_index) and trims that input.
+    An input used more than once is split first (each output can be used only once).
     Returns (filter_text, video_out_label or None, audio_out_label or None)."""
     stmts, vo, ao = [], None, None
     for kind, ranges, ok in (("v", v, want_v), ("a", a, want_a)):
         if not ranges or not ok: continue
         n = len(ranges)
         trim, pts = ("trim", "setpts") if kind == "v" else ("atrim", "asetpts")
-        if n > 1:
-            stmts.append(f"[0:{kind}]{'a' if kind == 'a' else ''}split={n}" +
-                         "".join(f"[{kind}s{i}]" for i in range(n)))
-        for i, (t0, t1) in enumerate(ranges):
-            src = f"[{kind}s{i}]" if n > 1 else f"[0:{kind}]"
+        uses = {}
+        for _t0, _t1, inp in ranges: uses[inp] = uses.get(inp, 0) + 1
+        for inp, c in uses.items():
+            if c > 1:
+                stmts.append(f"[{inp}:{kind}]{'a' if kind == 'a' else ''}split={c}" +
+                             "".join(f"[{kind}{inp}_{j}]" for j in range(c)))
+        seen = {}
+        for i, (t0, t1, inp) in enumerate(ranges):
+            j = seen.get(inp, 0); seen[inp] = j + 1
+            src = f"[{kind}{inp}_{j}]" if uses[inp] > 1 else f"[{inp}:{kind}]"
             stmts.append(f"{src}{trim}=start={t0:.3f}:end={t1:.3f},{pts}=PTS-STARTPTS[{kind}{i}]")
         cat = "".join(f"[{kind}{i}]" for i in range(n))
         if kind == "v":
@@ -532,6 +538,7 @@ class Timeline(QWidget):
     def __init__(self):
         super().__init__()
         self.clipboard = []            # copied clips: [[src_in, src_out], ...]
+        self.file_starts = [0.0]       # where each source file begins on the timeline (trim limits)
         self.v, self.a = [], []
         self.linked, self.pyr, self.pps, self.ripple, self.name = True, None, 40.0, False, ""
         self.dur = self.play_t = 0.0
@@ -570,12 +577,12 @@ class Timeline(QWidget):
     def limit_next(self, segs, i):
         for j in range(i + 1, len(segs)):
             if not segs[j][2]: return segs[j][0]
-        return self.dur
+        return min([b for b in self.file_starts if b > segs[i][1] + 1e-9] + [self.dur])
 
     def limit_prev(self, segs, i):
         for j in range(i - 1, -1, -1):
             if not segs[j][2]: return segs[j][1]
-        return 0.0
+        return max([b for b in self.file_starts if b <= segs[i][0] + 1e-9] + [0.0])
 
     def comp_to_src(self, t):
         segs = self.v
@@ -1217,6 +1224,7 @@ class Main(QMainWindow):
         sl.addWidget(self.placeholder)
         self.cur, self.prep_idx, self.prep_time = 0, -1, 0.0
         self.play_ci = None
+        self.sources, self.active0, self.psrc = [], None, [-1, -1]   # source files on the timeline, player -> file
         self.tl = Timeline(); self.headers = TrackHeaders(self.tl)
         self.scroll = QScrollArea(); self.scroll.setWidget(self.tl); self.scroll.setFixedHeight(H + 16)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.tl.scroll = self.scroll
@@ -1338,7 +1346,7 @@ class Main(QMainWindow):
         self.autosave_timer.start()
         m = mb.addMenu("ملف")
         m.addAction("حفظ  (Ctrl+S)", self.save); m.addAction("حفظ باسم…", self.save_as)
-        m.addAction("فتح…  (Ctrl+O)", self.open_dialog); m.addAction("تصدير…", self.export); m.addAction("تصدير المحدد فقط…", self.export_selected); m.addSeparator(); m.addAction("خروج", self.close)
+        m.addAction("فتح…  (Ctrl+O)", self.open_dialog); m.addAction("إضافة فيديو للمشروع…", self.add_media); m.addAction("تصدير…", self.export); m.addAction("تصدير المحدد فقط…", self.export_selected); m.addSeparator(); m.addAction("خروج", self.close)
         m = mb.addMenu("تحرير")
         m.addAction("تراجع  (Ctrl+Z)", self.tl.undo); m.addAction("إعادة  (Ctrl+Shift+Z)", self.tl.redo); m.addSeparator()
         m.addAction("نسخ  (Ctrl+C)", lambda: self.tl.copy_selected()); m.addAction("كات  (Ctrl+X)", lambda: self.tl.cut_selected()); m.addAction("لصق عند المؤشر  (Ctrl+V)", lambda: self.tl.paste_at()); m.addSeparator()
@@ -1455,7 +1463,7 @@ class Main(QMainWindow):
 
     def dropEvent(self, e):
         for u in e.mimeData().urls():
-            if u.isLocalFile(): return self.open_path(u.toLocalFile())
+            if u.isLocalFile(): return self.add_path(u.toLocalFile()) if self.path else self.open_path(u.toLocalFile())
 
     def open_path(self, path):
         if self.loader and self.loader.isRunning(): return
@@ -1465,6 +1473,8 @@ class Main(QMainWindow):
     def load_media(self, path, res):
         """يحمّل الوسائط: الموجة والمشغل فقط، بدون لمس الخط الزمني."""
         self.path, self.audio, self.vad_probs = path, res, None
+        self.sources = [{"path": path, "off": 0.0, "dur": len(res) / SR}]; self.active0 = path
+        self.tl.file_starts = [0.0]
         dur = len(res) / SR; w = SR // 1000; nb = len(res) // w
         pk = np.abs(res[:nb * w]).reshape(nb, w).max(1)
         self.tl.pyr = build_pyramid((pk / max(float(pk.max()), 1e-6)).astype(np.float32))
@@ -1492,7 +1502,9 @@ class Main(QMainWindow):
 
     def set_source(self, src):
         if self.player.playbackState() == PLAYING: self.player.pause()
-        for pl in self.players: pl.setSource(QUrl.fromLocalFile(src)); pl.pause()
+        self.active0, self.psrc = src, [-1, -1]
+        for pl in range(2): self.load_src(0, pl)
+        for pl in self.players: pl.pause()        
         self.prep_idx = -1
         QTimer.singleShot(400, lambda: self.seek_comp(self.tl.play_t))
 
@@ -1642,9 +1654,69 @@ class Main(QMainWindow):
         self.seek_comp(t); self.player.play()
 
     # --- seeking
+        # --- several source files: timeline time t = (file's start on the timeline) + (time inside that file)
+    def src_at(self, t):
+        """(فهرس الملف، وقته داخل ملفه) لوقت عام t على الخط الزمني."""
+        if not self.sources: return 0, max(0.0, t)
+        k = 0
+        for j, s in enumerate(self.sources):
+            if t >= s["off"] - 1e-6: k = j
+        return k, max(0.0, t - self.sources[k]["off"])
+
+    def load_src(self, k, pl):
+        """يحمّل الملف k في المشغّل pl، إذا ما كان محمّلاً فيه."""
+        if not self.sources or self.psrc[pl] == k: return
+        self.psrc[pl] = k
+        self.players[pl].setSource(QUrl.fromLocalFile(self.active0 if k == 0 else self.sources[k]["path"]))
+        self.players[pl].pause()
+
+    def cur_off(self):
+        """بداية الملف المحمّل في المشغّل الظاهر على الخط الزمني."""
+        k = self.psrc[self.cur]
+        return self.sources[k]["off"] if 0 <= k < len(self.sources) else 0.0
+
+    def set_wave(self):
+        res = self.audio; w = SR // 1000; nb = len(res) // w
+        pk = np.abs(res[:nb * w]).reshape(nb, w).max(1)
+        self.tl.pyr = build_pyramid((pk / max(float(pk.max()), 1e-6)).astype(np.float32))
+
+    def attach(self, path, res):
+        """يلحق ملفاً بنهاية الصوت الحالي ويرجع بدايته على الخط الزمني (بدون لمس الخط الزمني نفسه)."""
+        off = len(self.audio) / SR if self.audio is not None else 0.0
+        self.sources.append({"path": path, "off": off, "dur": len(res) / SR})
+        self.audio = res if self.audio is None else np.concatenate([self.audio, res])
+        self.vad_probs = None
+        self.tl.file_starts = [s["off"] for s in self.sources]
+        self.tl.dur = len(self.audio) / SR
+        self.set_wave()
+        return off
+
+    def add_media(self):
+        if not self.path: return self.open_dialog()
+        path, _ = QFileDialog.getOpenFileName(self, "إضافة فيديو للمشروع", "", "وسائط (*.mp4 *.mkv *.mov *.avi *.webm *.mp3 *.wav *.m4a *.flac)")
+        if path: self.add_path(path)
+
+    def add_path(self, path):
+        if self.loader and self.loader.isRunning(): return
+        self.status.setText(f"دا يضيف {os.path.basename(path)} …")
+        self.loader = Loader(path); self.loader.done.connect(lambda r, p=path: self.added(p, r)); self.loader.start()
+
+    def added(self, path, res):
+        if isinstance(res, str): return QMessageBox.critical(self, "خطأ", res)
+        if len(res) == 0: return QMessageBox.critical(self, "خطأ", "ما كدرت أقرأ أي صوت من هذا الملف.")
+        tl = self.tl; tl.push_undo()
+        off = self.attach(path, res)                       # the new file starts where the old material ends
+        tl.v.append([off, tl.dur, 0]); tl.a.append([off, tl.dur, 0])
+        tl.after_edit()
+        self.status.setText(f"✔ انضاف {os.path.basename(path)} للمشروع")
+
     def seek_player(self, src_t):
-        src_t = max(0.0, min(src_t, self.tl.dur)); self.player.setPosition(int(round(src_t * 1000)))
-        self.last_pos, self.last_wall = int(round(src_t * 1000)), time.perf_counter()
+        src_t = max(0.0, min(src_t, self.tl.dur))
+        k, loc = self.src_at(src_t)
+        self.load_src(k, self.cur)
+        ms = int(round(loc * 1000))
+        self.player.setPosition(ms)
+        self.last_pos, self.last_wall = ms, time.perf_counter()
         self.hold_until = self.last_wall + 0.15; self.prep_idx = -1
 
     def seek_comp(self, t):
@@ -1709,7 +1781,7 @@ class Main(QMainWindow):
         clips, starts = tl.clips(), self.clip_starts()
         pos = self.player.position()
         if pos != self.last_pos: self.last_pos, self.last_wall = pos, now
-        t = pos / 1000 + min(now - self.last_wall, 0.25)
+        t = self.cur_off() + pos / 1000 + min(now - self.last_wall, 0.25)
         # المقاطع المنسوخة لها نفس مدى الفيديو الأصلي، لذلك نبقى على المقطع الحالي على الخط الزمني
         base = self.play_ci if self.play_ci is not None else (self.clip_index_at(tl.play_t) or 0)
         ci = base if base < len(clips) and clips[base][0] - 0.02 <= t < clips[base][1] else None
@@ -1731,25 +1803,36 @@ class Main(QMainWindow):
     def prepare_next(self, idx, clips):
         """Pre-seek the standby player to the start of the next clip (paused, frame decoded)."""
         if idx >= len(clips) or idx == self.prep_idx: return
-        sb = self.players[1 - self.cur]
-        sb.setPosition(int(round(clips[idx][0] * 1000))); sb.pause()
+        sb = 1 - self.cur
+        k, loc = self.src_at(clips[idx][0])
+        self.load_src(k, sb)
+        self.players[sb].setPosition(int(round(loc * 1000))); self.players[sb].pause()
         self.prep_idx, self.prep_time = idx, time.perf_counter()
 
     def switch_to(self, idx, clips):
         old = self.player; self.cur = 1 - self.cur
         self.player.play(); old.pause(); self.vids[self.cur].raise_()
         now = time.perf_counter()
-        self.last_pos, self.last_wall, self.hold_until = int(round(clips[idx][0] * 1000)), now, now + 0.05
+        _, loc = self.src_at(clips[idx][0])
+        self.last_pos, self.last_wall, self.hold_until = int(round(loc * 1000)), now, now + 0.05        
         self.prep_idx = -1
         self.play_ci = idx
-
+    def to_inputs(self, rs):
+        """(بداية، نهاية) على الخط الزمني  ->  (بداية، نهاية، رقم الملف) داخل ملفه."""
+        out = []
+        for a0, a1 in rs:
+            k, loc0 = self.src_at(a0)
+            out.append((loc0, a1 - self.sources[k]["off"], k))
+        return out
     # --- export (gaps are skipped, same as the preview)
     def ranges(self, selected):
         tl = self.tl
-        if not selected: return [(x[0], x[1]) for x in tl.v if not x[2]], [(x[0], x[1]) for x in tl.a if not x[2]]
+        if not selected:
+            return (self.to_inputs([(x[0], x[1]) for x in tl.v if not x[2]]),
+                    self.to_inputs([(x[0], x[1]) for x in tl.a if not x[2]]))        
         segs = tl.segs(tl.sel_tr)
-        r = [(segs[k][0], segs[k][1]) for k in sorted(tl.sel) if k < len(segs) and not segs[k][2]]
-        return r, r                                                 # same source ranges for video and audio
+        r = self.to_inputs([(segs[k][0], segs[k][1]) for k in sorted(tl.sel) if k < len(segs) and not segs[k][2]])
+        return r, r                                         # same ranges for video and audio
 
     def choose_format(self):
         """Dialog: output type + video quality. Returns the chosen EXPORT_FORMATS entry (or None); the quality goes to self.export_h."""
@@ -1868,12 +1951,12 @@ class Main(QMainWindow):
         if not vo and not ao:
             return self.status.setText("❌ ما فيه شي ينصدّر (المقاطع فارغة).")
 
-        self.job_secs = sum(t1 - t0 for t0, t1 in (v if want_v else a))
+        self.job_secs = sum(x[1] - x[0] for x in (v if want_v else a))
         fd, script = tempfile.mkstemp(suffix=".txt")
         os.write(fd, filt.encode("utf-8")); os.close(fd)
-
+        inputs = [x for s in self.sources for x in ("-i", s["path"])] or ["-i", self.path]
         args = ["-y", "-v", "error", "-nostats", "-progress", "pipe:1",
-                "-i", self.path, "-/filter_complex", script]
+                *inputs, "-/filter_complex", script]
         if vo: args += ["-map", vo]
         if ao: args += ["-map", ao]
         base_, ext_ = os.path.splitext(out)
@@ -1939,6 +2022,7 @@ class Main(QMainWindow):
             "v": tl.v, "a": tl.a,
             "dur": tl.dur,
             "name": tl.name,
+            "sources": [s["path"] for s in self.sources],
             "export": {"dir": self.export_dir, "title": self.export_title, "next": self.export_next},
             "silence": {"engine": self.engine.currentIndex(), "thr": self.thr.value(),
                         "ai_thr": self.ai_thr.value(), "minsil": self.minsil.value(), "pad": self.pad.value()},
@@ -1971,6 +2055,11 @@ class Main(QMainWindow):
             return QMessageBox.critical(self, "خطأ", "تعذر قراءة الصوت من ملف المشروع.")
         self.project_path = path
         self.load_media(video, res)
+        missing = []
+        for p in data.get("sources", [])[1:]:
+            if os.path.exists(p): self.attach(p, load_audio(p))
+            else: missing.append(os.path.basename(p))
+        if missing: QMessageBox.warning(self, "المشروع", "ملفات مفقودة من المشروع:\n" + "\n".join(missing))
         tl = self.tl
         tl.v = [list(s) for s in data["v"]]
         tl.a = [list(s) for s in data["a"]]
