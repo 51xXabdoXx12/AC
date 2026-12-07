@@ -179,7 +179,7 @@ def ensure_ffmpeg(parent=None):
     return True
 
 # ------------------------------------------------------------ Auto-update (GitHub Releases or any HTTPS host)
-APP_VERSION = "1.0.4"          # raise this number for every release you publish
+APP_VERSION = "1.0.5"          # raise this number for every release you publish
 UPDATE_URL = "https://github.com/51xXabdoXx12/AC/releases/latest/download/version.json"                # e.g. "https://github.com/USER/REPO/releases/latest/download/version.json"  (empty = updates off)
 
 def ver_tuple(v):
