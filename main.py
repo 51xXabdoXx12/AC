@@ -179,7 +179,7 @@ def ensure_ffmpeg(parent=None):
     return True
 
 # ------------------------------------------------------------ Auto-update (GitHub Releases or any HTTPS host)
-APP_VERSION = "1.0.3"          # raise this number for every release you publish
+APP_VERSION = "1.0.4"          # raise this number for every release you publish
 UPDATE_URL = "https://github.com/51xXabdoXx12/AC/releases/latest/download/version.json"                # e.g. "https://github.com/USER/REPO/releases/latest/download/version.json"  (empty = updates off)
 
 def ver_tuple(v):
@@ -1255,6 +1255,7 @@ class Main(QMainWindow):
         hint = QLabel("يشتغل على المقاطع المحددة، وإذا ماكو شي محدد يشتغل على كل المقاطع.\nShift + اسحب من مكان فاضي لرسم مربع تحديد، واسحب المقطع حتى تحرّكه."); hint.setObjectName("hint"); hint.setWordWrap(True)
         b_silence = btn("✂  شيل الصمت", self.detect, tip="ينطبق على المقاطع المحددة، أو كل المقاطع إذا ماكو شي محدد")
         b_silence.setStyleSheet("QPushButton{background:#3daee9;color:#fff;font-weight:bold;padding:8px;border:none;} QPushButton:hover{background:#4db8f0;}")
+        self.b_silence = b_silence
         sp, sv = panel("إزالة الصمت"); body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(10, 10, 10, 10); bl.setSpacing(8)
         bl.addWidget(btn("📂  فتح ملف", self.open_dialog)); bl.addSpacing(6)
         bl.addWidget(row(QLabel("المحرّك"), self.engine)); bl.addWidget(self.row_thr); bl.addWidget(self.row_ai)
@@ -1474,6 +1475,7 @@ class Main(QMainWindow):
         if isinstance(res, str): return QMessageBox.critical(self, "خطأ", res)
         if len(res) == 0: return QMessageBox.critical(self, "خطأ", "ما كدرت أقرأ أي صوت من هذا الملف.")
         if self.pproc: self.pproc.kill(); self.pproc = None
+        self.set_silence_enabled(True)
         self.load_media(path, res)
         self.project_path = None               # new video = new, unsaved project (never overwrite the old one)
         dur = self.tl.dur
@@ -1496,12 +1498,15 @@ class Main(QMainWindow):
         except Exception: pass
         self.update_tc()
 
+    def set_silence_enabled(self, on):
+        if hasattr(self, "b_silence"): self.b_silence.setEnabled(on)
     # --- proxy: all-intra low-res copy => instant, accurate seeking => no stutter at cuts
     def proxy_toggled(self, on):
         if not self.path: return
         if on: self.start_proxy(self.path)
         else:
             if self.pproc: self.pproc.kill(); self.pproc = None
+            self.set_silence_enabled(True)
             self.pstat.setText(""); self.set_source(self.path)
 
     def start_proxy(self, path):
@@ -1510,10 +1515,12 @@ class Main(QMainWindow):
         d = os.path.join(tempfile.gettempdir(), "clipcutter_proxy"); os.makedirs(d, exist_ok=True)
         out = os.path.join(d, key + ".mp4")
         if os.path.exists(out): return self.use_proxy(out)
-        tmp = "1.mp4"
+        tmp = out + ".part.mp4"     # نفس المجلد، فـ os.replace ما يطلع خطأ بين الأقراص
+        self.pbuf = ""
         self.pproc = QProcess(self); self.pproc.setProcessChannelMode(QProcess.MergedChannels)
         self.pproc.readyRead.connect(self.proxy_progress)
         self.pproc.finished.connect(lambda code, _, o=out, t=tmp, pr=self.pproc: self.proxy_done(code, o, t, pr))
+        self.set_silence_enabled(False)
         self.pstat.setText("دا يبني نسخة المعاينة… 0%")
         self.pproc.start("ffmpeg", ["-y", "-nostats", "-loglevel", "error", "-progress", "pipe:1", "-i", path,
                                     "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=-2:'min(540,ih)'",
@@ -1522,19 +1529,30 @@ class Main(QMainWindow):
 
     def proxy_progress(self):
         if not self.pproc: return
-        for line in bytes(self.pproc.readAll()).decode(errors="ignore").splitlines():
-            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
-                try: self.pstat.setText(f"دا يبني نسخة المعاينة… {min(99, int(float(line.split('=')[1]) / 1e6 / max(self.tl.dur, 1) * 100))}%")
+        self.pbuf += bytes(self.pproc.readAll()).decode(errors="ignore")
+        lines = self.pbuf.split("\n"); self.pbuf = lines.pop()
+        for line in lines:
+            if line.startswith(("out_time_us=", "out_time_ms=")):
+                try:
+                    pct = int(float(line.split("=", 1)[1]) / 1e6 / max(self.tl.dur, 1) * 100)
+                    self.pstat.setText(f"دا يبني نسخة المعاينة… {min(99, max(0, pct))}%")
                 except ValueError: pass
 
     def proxy_done(self, code, out, tmp, proc):
-        if proc is not self.pproc: return                       # an old, killed process
+        if proc is not self.pproc: return                       # عملية قديمة أُلغيت
         self.pproc = None
-        if code == 0 and os.path.exists(tmp):
-            os.replace(tmp, out); self.use_proxy(out)
-        else:
+        try:
+            if code == 0 and os.path.exists(tmp):
+                os.replace(tmp, out)
+                return self.use_proxy(out)
             self.pstat.setText("بدون بروكسي (يستخدم الملف الأصلي)")
-            if os.path.exists(tmp): os.remove(tmp)
+        except Exception as e:
+            self.pstat.setText(f"بدون بروكسي: {e}")
+        finally:
+            self.set_silence_enabled(True)
+            if os.path.exists(tmp):
+                try: os.remove(tmp)
+                except OSError: pass
 
     def use_proxy(self, out):
         self.set_source(out); self.pstat.setText("✔ المعاينة السلسة جاهزة")
@@ -1550,6 +1568,8 @@ class Main(QMainWindow):
         return segments_from_probs(self.vad_probs, self.ai_thr.value(), self.minsil.value(), self.pad.value(), len(self.audio) / SR)
 
     def detect(self):
+        if self.pproc is not None:
+            return self.status.setText("استنّى تخلص المعاينة السلسة، بعدين اقص الصمت.")
         if self.audio is None: return self.status.setText("افتح ملف أول.")
         if self.vadw and self.vadw.isRunning(): return
         if self.engine.currentIndex() == 0:
@@ -1765,16 +1785,6 @@ class Main(QMainWindow):
         fmt = self.choose_format()
         if not fmt: return
         sep = False
-        if len(r) > 1:
-            box = QMessageBox(self)
-            box.setWindowTitle("تصدير المحدد")
-            box.setText(f"محدد {len(r)} مقاطع. شلون تريد تصدّرهم؟")
-            b1 = box.addButton("ملف واحد (ورا بعض)", QMessageBox.AcceptRole)
-            b2 = box.addButton("كل مقطع بملف لحاله", QMessageBox.AcceptRole)
-            box.addButton("إلغاء", QMessageBox.RejectRole)
-            box.exec()
-            if box.clickedButton() is b2: sep = True
-            elif box.clickedButton() is not b1: return
         out = self.ask_save_path(fmt, "part")
         if not out: return
         if not sep:
