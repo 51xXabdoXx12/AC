@@ -521,6 +521,7 @@ class Playhead(QWidget):
 
 class Timeline(QWidget):
     seek = Signal(float)           # timeline time (seconds)
+    reveal = Signal(float, float)  # (بداية، نهاية) المقاطع الملصوقة: العرض يتمرّر لها
     changed = Signal()
     zoom_req = Signal(float, float)
     active_changed = Signal()
@@ -720,7 +721,8 @@ class Timeline(QWidget):
         self.sel_tr = tr; self.sel = {k for k, s in enumerate(self.segs(tr)) if id(s) in ids}
         if self.sel: self.anchor = min(self.sel)
         self.update(); self.active_changed.emit()
-        self.seek.emit(round(end, 3))                               # playhead jumps to the end of the pasted clips
+        self.reveal.emit(round(t, 3), round(end, 3))                # الخط الزمني يمرّ للمقطع الملصوق
+        self.seek.emit(round(t, 3))                                 # المؤشر على أول المقطع الملصوق
         self.notice.emit(f"✔ تم لصق {len(new)} مقطع")
 
     def remove_space(self, all_gaps=False):                         # E
@@ -1192,6 +1194,7 @@ class Main(QMainWindow):
         super().__init__()
         self.setWindowTitle("ملخصين الجدد"); self.resize(1280, 880); self.setAcceptDrops(True)
         self.path, self.audio, self.proc, self.loader, self.pproc, self.fps = None, None, None, None, None, 0.0
+        self.export_dir, self.export_title, self.export_next = "", "", 1
         self.last_pos, self.last_wall, self.hold_until = 0, 0.0, 0.0
         self.silence_after, self.silence_sel = None, (set(), 'v')
         self.jobs, self.job_total = [], 0
@@ -1213,11 +1216,13 @@ class Main(QMainWindow):
             self.vids.append(vw); self.players.append(pl); self.aouts.append(ao)
         sl.addWidget(self.placeholder)
         self.cur, self.prep_idx, self.prep_time = 0, -1, 0.0
-
+        self.play_ci = None
         self.tl = Timeline(); self.headers = TrackHeaders(self.tl)
         self.scroll = QScrollArea(); self.scroll.setWidget(self.tl); self.scroll.setFixedHeight(H + 16)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.tl.scroll = self.scroll
-        self.tl.seek.connect(self.seek_comp); self.tl.changed.connect(self.on_changed)
+        self.tl.seek.connect(self.seek_comp)
+        self.tl.reveal.connect(self.reveal_range)
+        self.tl.changed.connect(self.on_changed)
         self.tl.active_changed.connect(self.headers.update); self.tl.interact.connect(self.pause_playback)
         self.tl.export_req.connect(self.export_selected)
         self.tl.notice.connect(lambda s: self.status.setText(s))
@@ -1645,12 +1650,35 @@ class Main(QMainWindow):
     def seek_comp(self, t):
         """The playhead is set EXACTLY where the user clicked (timeline time) and never overwritten while paused."""
         t = max(0.0, min(t, self.tl.total('v')))
+        self.play_ci = self.clip_index_at(t)
         self.seek_player(self.tl.comp_to_src(t)); self.tl.set_play_t(t); self.update_tc()
 
+    def clip_starts(self):
+        """وقت بداية كل مقطع على الخط الزمني، بنفس ترتيب tl.clips()."""
+        return [a for (a, _b), s in zip(self.tl.lay(self.tl.v), self.tl.v) if not s[2]]
+
+    def clip_index_at(self, t):
+        """رقم المقطع (حسب tl.clips()) عند وقت الخط الزمني t، أو None إذا كان فراغاً."""
+        clips = self.tl.clips()
+        for k, a in enumerate(self.clip_starts()):
+            if a <= t < a + (clips[k][1] - clips[k][0]): return k
+        return None
+
+    def jump_to_clip(self, ci, clips):
+        self.seek_player(clips[ci][0]); self.tl.set_play_t(self.clip_starts()[ci])
+        self.play_ci = ci; self.update_tc()
+        
+    def reveal_range(self, a, b):
+        """يمرّر الخط الزمني حتى تصير المقاطع الملصوقة ظاهرة."""
+        hb = self.scroll.horizontalScrollBar(); view = self.scroll.viewport().width()
+        x0, x1 = int(a * self.tl.pps), int(b * self.tl.pps)
+        if x0 < hb.value() or x1 > hb.value() + view - 60:
+            hb.setValue(max(0, x0 - 60))
     def seek_src(self, ts):
         self.seek_player(ts); self.tl.set_play_t(self.tl.src_to_comp(ts)); self.update_tc()
 
     def on_changed(self):
+        self.play_ci = None
         self.dirty = True                      # في تعديل جديد على المشروع
         self.prep_idx = -1; self.update_status(); self.update_tc()
         if self.path and not (self.tl.drag or self.tl.mv) and self.player.playbackState() != PLAYING:
@@ -1678,20 +1706,25 @@ class Main(QMainWindow):
         playing = self.player.playbackState() == PLAYING
         self.play_btn.setText("⏸" if playing else "▶")
         if not playing: return
-        clips = tl.clips()
+        clips, starts = tl.clips(), self.clip_starts()
         pos = self.player.position()
         if pos != self.last_pos: self.last_pos, self.last_wall = pos, now
         t = pos / 1000 + min(now - self.last_wall, 0.25)
-        ci = next((i for i, s in enumerate(clips) if t < s[1]), None)
+        # المقاطع المنسوخة لها نفس مدى الفيديو الأصلي، لذلك نبقى على المقطع الحالي على الخط الزمني
+        base = self.play_ci if self.play_ci is not None else (self.clip_index_at(tl.play_t) or 0)
+        ci = base if base < len(clips) and clips[base][0] - 0.02 <= t < clips[base][1] else None
+        if ci is None:
+            ci = next((i for i in range(base, len(clips)) if t < clips[i][1]), None)
         if ci is None:
             self.player.pause(); tl.set_play_t(tl.total('v')); self.update_tc(); return
-        if t < clips[ci][0] - 0.02:        # we are inside removed material: jump (instant if standby is ready)
-            return self.switch_to(ci, clips) if self.prep_idx == ci else self.seek_src(clips[ci][0])
+        self.play_ci = ci
+        if t < clips[ci][0] - 0.02:        # داخل مادة محذوفة: قفز (فوري إذا الجهاز الاحتياطي جاهز)
+            return self.switch_to(ci, clips) if self.prep_idx == ci else self.jump_to_clip(ci, clips)
         self.prepare_next(ci + 1, clips)
         ready = self.ready_t[1 - self.cur] > self.prep_time or now - self.prep_time > 0.4
         if ci + 1 < len(clips) and t >= clips[ci][1] - LEAD and ready:
             return self.switch_to(ci + 1, clips)
-        tl.set_play_t(tl.src_to_comp(t)); self.update_tc()
+        tl.set_play_t(starts[ci] + max(0.0, t - clips[ci][0])); self.update_tc()
         hb, x = self.scroll.horizontalScrollBar(), int(tl.play_t * tl.pps)
         if x > hb.value() + self.scroll.viewport().width() - 60 or x < hb.value(): hb.setValue(max(0, x - 60))
 
@@ -1708,6 +1741,7 @@ class Main(QMainWindow):
         now = time.perf_counter()
         self.last_pos, self.last_wall, self.hold_until = int(round(clips[idx][0] * 1000)), now, now + 0.05
         self.prep_idx = -1
+        self.play_ci = idx
 
     # --- export (gaps are skipped, same as the preview)
     def ranges(self, selected):
@@ -1725,6 +1759,9 @@ class Main(QMainWindow):
         d.setLayoutDirection(Qt.RightToLeft)
         d.setMinimumWidth(380)
         lay = QVBoxLayout(d)
+        lay.addWidget(QLabel("عنوان المقطع :"))
+        tb = QLineEdit(self.export_title); tb.setPlaceholderText(os.path.splitext(os.path.basename(self.path))[0])
+        lay.addWidget(tb)
         lay.addWidget(QLabel("نوع الملف:"))
         cb = QComboBox()
         ok = [format_available(f) for f in EXPORT_FORMATS]
@@ -1754,6 +1791,7 @@ class Main(QMainWindow):
         bb.accepted.connect(d.accept); bb.rejected.connect(d.reject)
         lay.addWidget(bb)
         if not d.exec(): return None
+        self.export_title = tb.text().strip()
         self.export_h = EXPORT_QUALITIES[qb.currentIndex()][1]
         st.setValue("export/format", cb.currentIndex()); st.setValue("export/height", self.export_h)
         return EXPORT_FORMATS[cb.currentIndex()]
@@ -1768,11 +1806,25 @@ class Main(QMainWindow):
         if out: st.setValue("export/dir", os.path.dirname(out))
         return out
 
+    def next_export_path(self, fmt):
+        """اسم تلقائي: <العنوان> <رقم>.<الصيغة> داخل مجلد المشروع. المجلد يُسأل عنه مرة وحدة بس."""
+        if not self.export_dir or not os.path.isdir(self.export_dir):
+            folder = QFileDialog.getExistingDirectory(self, "مجلد التصدير (يتحفظ للمشروع)", os.path.dirname(self.path))
+            if not folder: return None
+            self.export_dir = folder
+        stem = os.path.splitext(os.path.basename(self.path))[0]
+        title = re.sub(r'[\\/:*?"<>|]', "", self.export_title or stem).strip() or stem
+        n = max(1, self.export_next)
+        while os.path.exists(os.path.join(self.export_dir, f"{title} {n}.{fmt[1]}")): n += 1
+        self.export_next = n + 1
+        self.dirty = True
+        return os.path.join(self.export_dir, f"{title} {n}.{fmt[1]}")
+
     def export(self):
         if not self.path or not self.tl.v: return
         fmt = self.choose_format()
         if not fmt: return
-        out = self.ask_save_path(fmt, "summary")
+        out = self.next_export_path(fmt)
         if out:
             v, a = self.ranges(False)
             self.run_jobs([(out, v, a)], fmt)
@@ -1784,14 +1836,8 @@ class Main(QMainWindow):
             return QMessageBox.information(self, "تصدير المحدد", "حدّد مقطع أو أكثر أول (دوس عليه، أو Shift + اسحب بمكان فاضي).")
         fmt = self.choose_format()
         if not fmt: return
-        sep = False
-        out = self.ask_save_path(fmt, "part")
-        if not out: return
-        if not sep:
-            return self.run_jobs([(out, r, r)], fmt)
-        base, _ = os.path.splitext(out)
-        jobs = [(f"{base}_{k + 1:02d}.{fmt[1]}", [x], [x]) for k, x in enumerate(r)]
-        self.run_jobs(jobs, fmt)
+        out = self.next_export_path(fmt)
+        if out: self.run_jobs([(out, r, r)], fmt)
 
     def run_jobs(self, jobs, fmt):
         if self.proc and self.proc.state() != QProcess.NotRunning:
@@ -1893,6 +1939,7 @@ class Main(QMainWindow):
             "v": tl.v, "a": tl.a,
             "dur": tl.dur,
             "name": tl.name,
+            "export": {"dir": self.export_dir, "title": self.export_title, "next": self.export_next},
             "silence": {"engine": self.engine.currentIndex(), "thr": self.thr.value(),
                         "ai_thr": self.ai_thr.value(), "minsil": self.minsil.value(), "pad": self.pad.value()},
         }
@@ -1934,6 +1981,8 @@ class Main(QMainWindow):
         self.engine.setCurrentIndex(st.get("engine", 0))
         self.thr.setValue(st.get("thr", -35)); self.ai_thr.setValue(st.get("ai_thr", 0.5))
         self.minsil.setValue(st.get("minsil", 0.5)); self.pad.setValue(st.get("pad", 0.15))
+        ex = data.get("export", {})
+        self.export_dir, self.export_title, self.export_next = ex.get("dir", ""), ex.get("title", ""), ex.get("next", 1)
         tl.undo_stack.clear(); tl.redo_stack.clear(); tl.sel = set()
         tl.set_play_t(0); self.fit(); self.on_changed()
         self.dirty = False
