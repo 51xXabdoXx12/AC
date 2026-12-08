@@ -21,6 +21,14 @@ try: LANG = str(QSettings("ملخصين الجدد", "ملخصين الجدد").
 except Exception: pass
 DIR_RTL = Qt.RightToLeft if LANG == "ar" else Qt.LeftToRight     # layout direction follows the language
 EN = {
+    "يوجد إصدار جديد {0}.\n": "A new version {0} is available.\n",
+    "التحديث التلقائي يشتغل بنسخة الـ exe فقط.": "Automatic update works only with the .exe version.",
+    "مجلد البرنامج محمي (مثلاً Program Files)، شغّل البرنامج كمسؤول أو حدّثه يدوياً.": "The program folder is protected (for example Program Files). Run the program as administrator or update it manually.",
+    "ما في مساحة كافية في مجلد الـ Temp للتحديث.": "Not enough free space in the temp folder for the update.",
+    "يوجد تصدير قيد التنفيذ الآن.": "An export is running now.",
+    "المعاينة السلسة قيد التجهيز الآن.": "The smooth preview is being built now.",
+    "يتم تحميل ملف الآن.": "A file is loading now.",
+    "\nحاول التحديث بعد أن ينتهي.": "\nTry updating after it finishes.",
     "تنزيل FFmpeg": "Download FFmpeg",
     "دا ينزّل FFmpeg رسمياً من Windows Package Manager (winget)…\nلا تسكّر النافذة، ممكن ياخذ دقيقة أو دقيقتين.": "Downloading FFmpeg officially from the Windows Package Manager (winget)…\nDon't close this window; it may take a minute or two.",
     "جاري التحضير…": "Preparing…",
@@ -395,7 +403,7 @@ def ensure_ffmpeg(parent=None):
     return True
 
 # ------------------------------------------------------------ Auto-update (GitHub Releases or any HTTPS host)
-APP_VERSION = "1.1.0"          # raise this number for every release you publish
+APP_VERSION = "1.1.1"          # raise this number for every release you publish
 UPDATE_URL = "https://github.com/51xXabdoXx12/AC/releases/latest/download/version.json"                # e.g. "https://github.com/USER/REPO/releases/latest/download/version.json"  (empty = updates off)
 
 def ver_tuple(v):
@@ -403,14 +411,19 @@ def ver_tuple(v):
     while t and t[-1] == 0: t.pop()                          # "1.0" == "1.0.0"
     return tuple(t)
 
-def url_ready(url):
-    """True when the file can really be downloaded right now (a brand-new GitHub release needs a few minutes to
-    reach every server, and until then the zip answers 404)."""
+def probe_update_zip(url):
+    """Size of the update zip when it can really be downloaded right now, else None. A brand-new release answers
+    404 (or an HTML page) for a few minutes; a real zip starts with the bytes PK."""
     import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "ClipCutter-updater", "Range": "bytes=0-0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ClipCutter-updater", "Range": "bytes=0-1023"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r: return r.status in (200, 206)
-    except Exception: return False
+        with urllib.request.urlopen(req, timeout=10) as r:
+            if r.status not in (200, 206): return None
+            head = r.read(2)
+            m = re.search(r"/(\d+)$", r.headers.get("Content-Range", "") or "")
+            size = int(m.group(1)) if m else int(r.headers.get("Content-Length") or 0)
+    except Exception: return None
+    return size if head == b"PK" and size > 0 else None
 
 def fetch_update_info():
     """version.json as a dict if a NEWER version is published, else None. info["_pending"] is True when the new
@@ -423,8 +436,27 @@ def fetch_update_info():
         info = json.loads(r.read(1 << 20).decode("utf-8-sig"))
     if (ver_tuple(info.get("version", "0")) > ver_tuple(APP_VERSION)
             and str(info.get("url", "")).lower().startswith("https://") and info.get("sha256")):
-        info["_pending"] = not url_ready(info["url"])
+        size = probe_update_zip(info["url"])
+        if size and info.get("size") and int(info["size"]) != size: size = None      # the server has not finished the file yet
+        info["_pending"], info["_size"] = size is None, size or 0
         return info
+    return None
+
+def install_problem(size):
+    """Why this PC cannot install an automatic update right now, or None when it can. Checked BEFORE the person
+    is asked, so they are never offered an update that would fail."""
+    if not (getattr(sys, "frozen", False) and platform.system() == "Windows"):
+        return T("التحديث التلقائي يشتغل بنسخة الـ exe فقط.")
+    probe = os.path.join(os.path.dirname(sys.executable), ".cc_write_test")
+    try:
+        with open(probe, "w") as f: f.write("x")
+        os.remove(probe)
+    except OSError:
+        return T("مجلد البرنامج محمي (مثلاً Program Files)، شغّل البرنامج كمسؤول أو حدّثه يدوياً.")
+    try:
+        if shutil.disk_usage(tempfile.gettempdir()).free < max(size, 1) * 3:
+            return T("ما في مساحة كافية في مجلد الـ Temp للتحديث.")
+    except OSError: pass
     return None
 
 class UpdateChecker(QThread):
@@ -1721,6 +1753,16 @@ class Main(QMainWindow):
             "Ctrl + ← →  ←  حركة بالملي ثانية (Shift = 10 ملي)\nCtrl+G  ←  اذهب لوقت بالضبط\nCtrl + عجلة الماوس  ←  تكبير / تصغير\n\nدوس على أي مكان بالخط الزمني حتى يروح المؤشر له، وبعدها اضغط F للقص."))
 
     # --- auto-update
+    def update_busy_reason(self):
+        """Why the program must not restart right now (an export, a preview build or a file load is running), else None."""
+        if (self.proc and self.proc.state() != QProcess.NotRunning) or self.jobs:
+            return T("يوجد تصدير قيد التنفيذ الآن.")
+        if self.pproc and self.pproc.state() != QProcess.NotRunning:
+            return T("المعاينة السلسة قيد التجهيز الآن.")
+        if self.loader and self.loader.isRunning():
+            return T("يتم تحميل ملف الآن.")
+        return None
+
     def check_updates(self, manual=False):
         self.upd_manual = manual
         if not UPDATE_URL:
@@ -1739,8 +1781,13 @@ class Main(QMainWindow):
         if res.get("_pending"):                                 # announced, but the zip is not downloadable yet
             if manual: QMessageBox.information(self, T("التحديث"), T('الإصدار {0} اننشر، بس ملفه لسه يتجهز بالسيرفر (ياخذ كم دقيقة).\nجرّب مرة ثانية بعد شوي.').format(res['version']))
             return
-        if not (getattr(sys, "frozen", False) and platform.system() == "Windows"):
-            if manual: QMessageBox.information(self, T("التحديث"), T('يوجد إصدار جديد {0}.\nالتحديث التلقائي يشتغل بنسخة الـ exe فقط.').format(res['version']))
+        problem = install_problem(res.get("_size", 0))
+        if problem:
+            if manual: QMessageBox.information(self, T("التحديث"), T("يوجد إصدار جديد {0}.\n").format(res["version"]) + problem)
+            return
+        busy = self.update_busy_reason()
+        if busy:                                            # the silent check just tries again on the next start
+            if manual: QMessageBox.information(self, T("التحديث"), busy + T("\nحاول التحديث بعد أن ينتهي."))
             return
         notes = str(res.get("notes", "")).strip()
         txt = T('يتوفر إصدار جديد {0} (الإصدار الحالي {1}).\n').format(res['version'], APP_VERSION) + (T('\nما الجديد:\n{0}\n').format(notes) if notes else "") + \
