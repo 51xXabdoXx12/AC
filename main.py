@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QUrl, QRectF, QPointF, QLineF, QRect, Signal, QTi
 from PySide6.QtGui import QPainter, QColor, QPen, QPolygonF, QKeySequence, QShortcut, QIcon
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QFileDialog, QScrollArea, QSlider, QLabel, QMenu, QDoubleSpinBox, QInputDialog,
-                               QMessageBox, QStackedLayout, QButtonGroup, QComboBox, QToolButton, QCheckBox, QFrame, QStyle,
+                               QMessageBox, QStackedLayout, QButtonGroup, QComboBox, QToolButton, QCheckBox, QFrame, QStyle, QSizePolicy,
                               QDialog, QDialogButtonBox, QListWidget, QListWidgetItem, QProgressBar, QProgressDialog, QLineEdit)
 import json, re
 from datetime import datetime
@@ -29,10 +29,10 @@ EN = {
     "FFmpeg ناقص": "FFmpeg missing",
     "البرنامج يحتاج FFmpeg ({0}).\nنصّبه من مدير الحزم:\n    macOS:  brew install ffmpeg\n    Linux:  sudo apt install ffmpeg": "The program needs FFmpeg ({0}).\nInstall it from your package manager:\n    macOS:  brew install ffmpeg\n    Linux:  sudo apt install ffmpeg",
     "البرنامج يحتاج {0} وما لكيت winget بجهازك.\nحدّث «App Installer» من متجر Microsoft، أو نزّل FFmpeg يدوياً وضيفه لـ PATH:\nhttps://www.gyan.dev/ffmpeg/builds/": "The program needs {0} and winget is not available on this computer.\nUpdate \"App Installer\" from the Microsoft Store, or download FFmpeg manually and add it to PATH:\nhttps://www.gyan.dev/ffmpeg/builds/",
-    "البرنامج يحتاج {0} حتى يشتغل.\nتريد أنزّله لك تلقائياً من winget (المصدر الرسمي لويندوز)؟": "The program needs {0} to work.\nDo you want it downloaded automatically from winget (Windows' official source)?",
-    "ما كملت عملية التنزيل.\nتقدر تنزله بنفسك من CMD:\n\n    winget install Gyan.FFmpeg\n\nوبعدين شغّل البرنامج من جديد.": "The download did not finish.\nYou can install it yourself from CMD:\n\n    winget install Gyan.FFmpeg\n\nThen restart the program.",
+    "يحتاج البرنامج إلى {0} ليعمل.\nهل تريد تنزيله تلقائياً من winget (المصدر الرسمي لويندوز)؟": "The program needs {0} to work.\nDo you want it downloaded automatically from winget (Windows' official source)?",
+    "لم تكتمل عملية التنزيل.\nيمكنك تنزيله يدوياً من CMD:\n\n    winget install Gyan.FFmpeg\n\nثم أعد تشغيل البرنامج.": "The download did not finish.\nYou can install it yourself from CMD:\n\n    winget install Gyan.FFmpeg\n\nThen restart the program.",
     "✔ تم تنزيل FFmpeg وصار البرنامج جاهز.": "✔ FFmpeg downloaded. The program is ready.",
-    "ملف التحديث لسه مو مكتمل بالسيرفر أو تالف (sha256).": "The update file is not fully ready on the server, or it is corrupt (sha256).",
+    "ملف التحديث غير مكتمل على الخادم أو تالف (sha256).": "The update file is not fully ready on the server, or it is corrupt (sha256).",
     "الملف لسه يتجهز بالسيرفر… إعادة المحاولة ({0}/{1})": "The file is still being prepared on the server… retrying ({0}/{1})",
     "دا يجهّز الملفات…": "Preparing files…",
     "فشل التنزيل": "Download failed",
@@ -47,7 +47,7 @@ EN = {
     "ما لكيت FFmpeg. نزّله وضيفه لـ PATH.": "I couldn't find FFmpeg. Download it and add it to PATH.",
     "حدّد مقطع أولاً حتى تنسخه.": "Select a clip first to copy it.",
     "✔ تم نسخ {0} مقطع - حط المؤشر بأي مكان واضغط Ctrl+V": "✔ Copied {0} clip(s) - put the playhead anywhere and press Ctrl+V",
-    "ما أكدر أقص كل المقاطع - لازم يبقى مقطع واحد على الأقل.": "Can't cut all clips - at least one clip must remain.",
+    "لا يمكن قطع كل المقاطع - يجب أن يبقى مقطع واحد على الأقل.": "Can't cut all clips - at least one clip must remain.",
     "✔ تم قص {0} مقطع - حط المؤشر بأي مكان واضغط Ctrl+V": "✔ Cut {0} clip(s) - put the playhead anywhere and press Ctrl+V",
     "ما في شي منسوخ. حدّد مقطع واضغط Ctrl+C أو Ctrl+X.": "Nothing is copied. Select a clip and press Ctrl+C or Ctrl+X.",
     "✔ تم لصق {0} مقطع": "✔ Pasted {0} clip(s)",
@@ -73,9 +73,9 @@ EN = {
     "أعلى = أشد (يحذف أكثر). أقل = يخلّي أكثر.": "Higher = stricter (removes more). Lower = keeps more.",
     "حد الصمت": "Silence threshold",
     "حد الكلام": "Speech threshold",
-    "يشتغل على المقاطع المحددة، وإذا ماكو شي محدد يشتغل على كل المقاطع.\nShift + اسحب من مكان فاضي لرسم مربع تحديد، واسحب المقطع حتى تحرّكه.": "Applies to the selected clips, or to all clips if nothing is selected.\nShift + drag from an empty area to draw a selection box, and drag a clip to move it.",
+    "يعمل على المقاطع المحددة، وإذا لم يكن هناك تحديد يعمل على كل المقاطع.\nShift + اسحب من مكان فارغ لرسم مربع تحديد، واسحب المقطع لتحريكه.": "Applies to the selected clips, or to all clips if nothing is selected.\nShift + drag from an empty area to draw a selection box, and drag a clip to move it.",
     "✂  شيل الصمت": "✂  Remove silence",
-    "ينطبق على المقاطع المحددة، أو كل المقاطع إذا ماكو شي محدد": "Applies to the selected clips, or to all clips if nothing is selected",
+    "يُطبَّق على المقاطع المحددة، أو على كل المقاطع إذا لم يكن هناك تحديد": "Applies to the selected clips, or to all clips if nothing is selected",
     "إزالة الصمت": "Remove silence",
     "📂  فتح ملف": "📂  Open file",
     "المحرّك": "Engine",
@@ -142,19 +142,19 @@ EN = {
     "حول البرنامج": "About",
     "اذهب إلى وقت": "Go to time",
     "اكتب الوقت (مثال: 83.456 أو 1:23.456 أو 0:01:23.456):": "Enter the time (e.g. 83.456, 1:23.456 or 0:01:23.456):",
-    "صيغة الوقت مو صحيحة.": "Invalid time format.",
+    "صيغة الوقت غير صحيحة.": "Invalid time format.",
     "Space  ←  تشغيل / إيقاف مؤقت\nF أو S  ←  قص عند المؤشر\nX  ←  أداة الشفرة\nV  ←  أداة التحديد\nDel  ←  حذف المحدد\nE  ←  شيل الفراغ\nShift+E  ←  سدّ كل الفراغات\nCtrl+Z / Ctrl+Shift+Z  ←  تراجع / إعادة\nCtrl+C  ←  نسخ المحدد\nCtrl+X  ←  كات (قص للحافظة)\nCtrl+V  ←  لصق عند المؤشر (أو كليك يمين ← لصق هنا)\nCtrl+A  ←  تحديد الكل\nShift + اسحب من مكان فاضي  ←  مربع تحديد (مثل سطح المكتب)\nCtrl+Shift + اسحب  ←  إضافة للتحديد الموجود\nShift + ضغط  ←  تحديد مجموعة مقاطع مرة وحدة\nCtrl + ضغط  ←  إضافة / إزالة مقطع من التحديد\nاسحب أي مقطع (أو المجموعة المحددة)  ←  تحريكه لأي مكان، والفراغ ينعمل تلقائي\n← →  ←  إطار بإطار  (Shift = 25 إطار)\nHome / End  ←  للبداية / للنهاية\nCtrl + ← →  ←  حركة بالملي ثانية (Shift = 10 ملي)\nCtrl+G  ←  اذهب لوقت بالضبط\nCtrl + عجلة الماوس  ←  تكبير / تصغير\n\nدوس على أي مكان بالخط الزمني حتى يروح المؤشر له، وبعدها اضغط F للقص.": "Space  ←  Play / Pause\nF or S  ←  Cut at playhead\nX  ←  Razor tool\nV  ←  Selection tool\nDel  ←  Delete selection\nE  ←  Remove gap\nShift+E  ←  Close all gaps\nCtrl+Z / Ctrl+Shift+Z  ←  Undo / Redo\nCtrl+C  ←  Copy selection\nCtrl+X  ←  Cut (to clipboard)\nCtrl+V  ←  Paste at playhead (or right-click ← Paste here)\nCtrl+A  ←  Select all\nShift + drag from an empty area  ←  Selection box (like a desktop)\nCtrl+Shift + drag  ←  Add to the current selection\nShift + click  ←  Select a group of clips at once\nCtrl + click  ←  Add / remove a clip from the selection\nDrag any clip (or the selected group)  ←  Move it anywhere; the gap is closed automatically\n← →  ←  Frame by frame  (Shift = 25 frames)\nHome / End  ←  Start / end\nCtrl + ← →  ←  Milliseconds (Shift = 10 ms)\nCtrl+G  ←  Go to an exact time\nCtrl + mouse wheel  ←  Zoom in / out\n\nClick anywhere on the timeline to move the playhead there, then press F to cut.",
     "التحديث": "Update",
-    "التحديث التلقائي مو مفعّل بهذي النسخة.": "Automatic updates are not enabled in this version.",
+    "التحديث التلقائي غير مفعّل في هذه النسخة.": "Automatic updates are not enabled in this version.",
     "تعذر التحقق من التحديثات:\n": "Could not check for updates:\n",
     "أنت على آخر إصدار ({0}).": "You are on the latest version ({0}).",
     "الإصدار {0} اننشر، بس ملفه لسه يتجهز بالسيرفر (ياخذ كم دقيقة).\nجرّب مرة ثانية بعد شوي.": "Version {0} is out, but its file is still being prepared on the server (this can take a few minutes).\nPlease try again shortly.",
     "يوجد إصدار جديد {0}.\nالتحديث التلقائي يشتغل بنسخة الـ exe فقط.": "New version {0} is available.\nAutomatic updates only work with the exe version.",
-    "يوجد إصدار جديد {0} (عندك {1}).\n": "New version {0} is available (you have {1}).\n",
-    "\nشنو الجديد:\n{0}\n": "\nWhat's new:\n{0}\n",
-    "\nتريد تحدّث هسه؟ البرنامج راح يتسكّر ويفتح لحاله بعد التحديث.": "\nDo you want to update now? The program will close and reopen after the update.",
+    "يتوفر إصدار جديد {0} (الإصدار الحالي {1}).\n": "New version {0} is available (you have {1}).\n",
+    "\nما الجديد:\n{0}\n": "\nWhat's new:\n{0}\n",
+    "\nهل تريد التحديث الآن؟ سيُغلق البرنامج ويُعاد فتحه تلقائياً بعد التحديث.": "\nDo you want to update now? The program will close and reopen after the update.",
     "تحديث جديد": "New update",
-    "عندك تعديلات مو محفوظة. احفظ المشروع أول (Ctrl+S) وبعدين حدّث.": "You have unsaved changes. Save the project first (Ctrl+S), then update.",
+    "توجد تعديلات غير محفوظة. احفظ المشروع أولاً (Ctrl+S) ثم حدّث.": "You have unsaved changes. Save the project first (Ctrl+S), then update.",
     "دا ينزّل التحديث…": "Downloading update…",
     "فشل تنزيل التحديث:\n{0}": "Update download failed:\n{0}",
     "تعذر تشغيل المحدّث:\n{0}": "Could not start the updater:\n{0}",
@@ -174,18 +174,18 @@ EN = {
     "بدون بروكسي (يستخدم الملف الأصلي)": "No proxy (using the original file)",
     "بدون بروكسي: {0}": "No proxy: {0}",
     "✔ المعاينة السلسة جاهزة": "✔ Smooth preview ready",
-    "استنّى تخلص المعاينة السلسة، بعدين اقص الصمت.": "Wait for the smooth preview to finish, then remove silence.",
+    "انتظر حتى تنتهي المعاينة السلسة، ثم اقطع الصمت.": "Wait for the smooth preview to finish, then remove silence.",
     "افتح ملف أول.": "Open a file first.",
     "المحرّك الذكي": "Speech engine",
-    "نصّب مكتبة الذكاء الاصطناعي أول:\n\n    pip install onnxruntime\n\nوبعدين اضغط الزر مرة ثانية.": "Install the AI library first:\n\n    pip install onnxruntime\n\nThen press the button again.",
+    "ثبّت مكتبة الذكاء الاصطناعي أولاً:\n\n    pip install onnxruntime\n\nثم اضغط الزر مرة أخرى.": "Install the AI library first:\n\n    pip install onnxruntime\n\nThen press the button again.",
     "موديل Silero VAD": "Silero VAD model",
-    "موديل Silero VAD (حوالي 2 ميغا) مو موجود.\nتريد تنزّله هسه؟ (يحتاج إنترنت مرة وحدة بس)": "The Silero VAD model (about 2 MB) is missing.\nDo you want to download it now? (needs internet once only)",
+    "نموذج Silero VAD (حوالي 2 ميغابايت) غير موجود.\nهل تريد تنزيله الآن؟ (يحتاج اتصالاً بالإنترنت مرة واحدة فقط)": "The Silero VAD model (about 2 MB) is missing.\nDo you want to download it now? (needs internet once only)",
     "{0}\n\nنزّل silero_vad.onnx يدوي وخليه بمجلد 'models' جنب main.py.": "{0}\n\nDownload silero_vad.onnx manually and put it in a 'models' folder next to main.py.",
     "دا يحلل الكلام بالذكاء الاصطناعي… 0%": "Detecting speech with AI… 0%",
     "دا يحلل الكلام بالذكاء الاصطناعي… {0}%": "Detecting speech with AI… {0}%",
     "خطأ بالمحرّك الذكي": "Speech engine error",
-    "ماكو كلام ينسمع. نزّل حد الكلام (أو حد الصمت).": "No speech detected. Lower the speech threshold (or the silence threshold).",
-    "ماكو شي أسويه (المسار مقفل، أو رح يشيل كل شي).": "Nothing to do (the path is locked, or everything would be removed).",
+    "لا يوجد كلام مسموع. خفّض حد الكلام (أو حد الصمت).": "No speech detected. Lower the speech threshold (or the silence threshold).",
+    "لا يمكن تنفيذ أي إجراء (المسار مقفل، أو سيُزال كل شيء).": "Nothing to do (the path is locked, or everything would be removed).",
     "انشال الصمت من {0} مقطع": "Silence removed from {0} clip(s)",
     " (المحدد)": " (selected)",
     " (كل المقاطع)": " (all clips)",
@@ -197,7 +197,7 @@ EN = {
     "إعدادات التصدير": "Export settings",
     "عنوان المقطع :": "Clip title:",
     "نوع الملف:": "File type:",
-    "  (مو متوفر بنسخة FFmpeg عندك)": "  (not available in your FFmpeg build)",
+    "  (غير متوفر في نسخة FFmpeg المثبتة لديك)": "  (not available in your FFmpeg build)",
     "جودة الفيديو (الدقة):": "Video quality (resolution):",
     "دقة الفيديو الأصلي: {0}×{1}": "Original resolution: {0}×{1}",
     "⚠ هذي الدقة أعلى من الأصلية: الفيديو ينكبّر بدون تحسين حقيقي، والملف يصير أكبر وأبطأ.": "⚠ This resolution is higher than the original: the video is upscaled with no real gain, and the file becomes bigger and slower.",
@@ -205,11 +205,11 @@ EN = {
     "مجلد التصدير (يتحفظ للمشروع)": "Export folder (saved with the project)",
     "تصدير المحدد": "Export selection",
     "حدّد مقطع أو أكثر أول (دوس عليه، أو Shift + اسحب بمكان فاضي).": "Select one or more clips first (click them, or Shift + drag on an empty area).",
-    "في تصدير شغّال هسه، انتظر يخلص أو ألغِه.": "An export is already running. Wait for it to finish or cancel it.",
+    "يوجد تصدير قيد التنفيذ الآن، انتظر حتى ينتهي أو ألغِه.": "An export is already running. Wait for it to finish or cancel it.",
     "التصدير": "Export",
     "هذا الملف ما فيه فيديو. اختر صيغة «صوت فقط».": "This file has no video. Choose \"Audio only\".",
     "هذا الملف ما فيه صوت.": "This file has no audio.",
-    "✅ خلص التصدير ({0} ملف) - {1}": "✅ Export finished ({0} files) - {1}",
+    "✅ اكتمل التصدير ({0} ملف) - {1}": "✅ Export finished ({0} files) - {1}",
     "❌ ما فيه شي ينصدّر (المقاطع فارغة).": "❌ Nothing to export (the clips are empty).",
     "دا يصدّر ({0}/{1}) 0%": "Exporting ({0}/{1}) 0%",
     "❌ تعذر تشغيل FFmpeg، تأكد من إضافته إلى PATH.": "❌ Could not start FFmpeg. Make sure it is in PATH.",
@@ -224,7 +224,7 @@ EN = {
     "المشروع": "Project",
     "ملفات مفقودة من المشروع:\n": "Some files are missing from the project:\n",
     "تعذر فتح المشروع:\n{0}": "Could not open the project:\n{0}",
-    "ملف الفيديو الأصلي لهذا المشروع مو موجود بنفس المكان.": "The original video for this project is not in the same place.",
+    "ملف الفيديو الأصلي لهذا المشروع غير موجود في المكان نفسه.": "The original video for this project is not in the same place.",
     "ClipCutter - المشاريع": "ClipCutter - Projects",
     "اختر مشروعاً محفوظاً، أو ابدأ مشروعاً جديداً:": "Choose a saved project, or start a new one:",
     "فتح المشروع": "Open project",
@@ -233,6 +233,19 @@ EN = {
     "إغلاق": "Close",
     "تحذف المشروع نهائياً؟": "Delete this project permanently?",
 }
+_QT_TR = None
+def install_qt_translator(app, code):
+    global _QT_TR
+    if _QT_TR is not None:
+        app.removeTranslator(_QT_TR); _QT_TR = None
+    if code != "ar": return
+    try:
+        from PySide6.QtCore import QTranslator, QLibraryInfo
+        _QT_TR = QTranslator()
+        if _QT_TR.load("qtbase_ar", QLibraryInfo.path(QLibraryInfo.TranslationsPath)): app.installTranslator(_QT_TR)
+        else: _QT_TR = None
+    except Exception: _QT_TR = None
+
 def T(s):
     """Text shown to the user: Arabic as written, or its English translation when the language is English."""
     return EN.get(s, s) if LANG == "en" else s
@@ -370,13 +383,13 @@ def ensure_ffmpeg(parent=None):
     if not shutil.which("winget"):
         QMessageBox.warning(parent, T("FFmpeg ناقص"), T('البرنامج يحتاج {0} وما لكيت winget بجهازك.\nحدّث «App Installer» من متجر Microsoft، أو نزّل FFmpeg يدوياً وضيفه لـ PATH:\nhttps://www.gyan.dev/ffmpeg/builds/').format(names))
         return False
-    if QMessageBox.question(parent, T("FFmpeg ناقص"), T('البرنامج يحتاج {0} حتى يشتغل.\nتريد أنزّله لك تلقائياً من winget (المصدر الرسمي لويندوز)؟').format(names)) != QMessageBox.StandardButton.Yes:
+    if QMessageBox.question(parent, T("FFmpeg ناقص"), T('يحتاج البرنامج إلى {0} ليعمل.\nهل تريد تنزيله تلقائياً من winget (المصدر الرسمي لويندوز)؟').format(names)) != QMessageBox.StandardButton.Yes:
         return False
     dlg = FFmpegInstaller(parent); dlg.exec()
     refresh_path()
     if missing_tools():
-        QMessageBox.critical(parent, "FFmpeg", T("ما كملت عملية التنزيل.\nتقدر تنزله بنفسك من CMD:\n\n"
-                             "    winget install Gyan.FFmpeg\n\nوبعدين شغّل البرنامج من جديد."))
+        QMessageBox.critical(parent, "FFmpeg", T("لم تكتمل عملية التنزيل.\nيمكنك تنزيله يدوياً من CMD:\n\n"
+                             "    winget install Gyan.FFmpeg\n\nثم أعد تشغيل البرنامج."))
         return False
     QMessageBox.information(parent, "FFmpeg", T("✔ تم تنزيل FFmpeg وصار البرنامج جاهز."))
     return True
@@ -441,7 +454,7 @@ class UpdateDownloader(QThread):
                 f.write(b); h.update(b); got += len(b)
                 if total: self.progress.emit(min(100, int(got * 100 / total)))
         if not self.stop and h.hexdigest() != str(self.info.get("sha256", "")).lower():
-            raise BadHash(T("ملف التحديث لسه مو مكتمل بالسيرفر أو تالف (sha256)."))
+            raise BadHash(T("ملف التحديث غير مكتمل على الخادم أو تالف (sha256)."))
 
     def run(self):
         import urllib.error
@@ -520,15 +533,15 @@ def build_pyramid(pk):
 
 # ------------------------------------------------------------ Export: multiple formats, 1080p video
 # (name shown, size of the SHORT side in pixels; 0 = keep the original size)
-EXPORT_QUALITIES = [(T("الأصلية (بدون تغيير)"), 0), ("720p (HD)", 720), ("1080p (Full HD)", 1080),
+EXPORT_QUALITIES = [("الأصلية (بدون تغيير)", 0), ("720p (HD)", 720), ("1080p (Full HD)", 1080),
                     ("1440p (2K)", 1440), ("2160p (4K)", 2160)]
 
 EXPORT_FORMATS = [
     # (display name, extension, kind, ffmpeg codec options)
-    (T("MP4 - H.264 (توافق عام)"), "mp4", "video",
+    ("MP4 - H.264 (توافق عام)", "mp4", "video",
      ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]),
-    (T("MP4 - H.265 (حجم أصغر)"), "mp4", "video",
+    ("MP4 - H.265 (حجم أصغر)", "mp4", "video",
      ["-c:v", "libx265", "-preset", "medium", "-crf", "26", "-tag:v", "hvc1", "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]),
     ("MKV - H.264", "mkv", "video",
@@ -537,8 +550,8 @@ EXPORT_FORMATS = [
     ("WebM - VP9", "webm", "video",
      ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1",
       "-c:a", "libopus", "-b:a", "128k"]),
-    (T("صوت فقط - M4A (AAC)"), "m4a", "audio", ["-c:a", "aac", "-b:a", "192k"]),
-    (T("صوت فقط - MP3"), "mp3", "audio", ["-c:a", "libmp3lame", "-q:a", "2"]),
+    ("صوت فقط - M4A (AAC)", "m4a", "audio", ["-c:a", "aac", "-b:a", "192k"]),
+    ("صوت فقط - MP3", "mp3", "audio", ["-c:a", "libmp3lame", "-q:a", "2"]),
 ]
 _ENCODERS = None
 def available_encoders():
@@ -600,7 +613,7 @@ def prune_proxy_cache(d, limit=4 * 1024 ** 3, keep=()):
             total -= os.path.getsize(f); os.remove(f)
         except OSError: pass
 
-SHORTCUTS_TEXT = T("""Ctrl+Z  تراجع
+SHORTCUTS_TEXT = ("""Ctrl+Z  تراجع
 Ctrl+Shift+Z  إعادة
 Ctrl+A  تحديد الكل
 Ctrl+C / Ctrl+X / Ctrl+V  نسخ / قص / لصق عند المؤشر
@@ -961,7 +974,7 @@ class Timeline(QWidget):
         tr = self.edit_track(); segs = self.segs(tr)
         if not self.sel or not self.ed(tr): return
         if not [i for i, s in enumerate(segs) if not s[2] and i not in self.sel]:
-            self.notice.emit(T("ما أكدر أقص كل المقاطع - لازم يبقى مقطع واحد على الأقل.")); return
+            self.notice.emit(T("لا يمكن قطع كل المقاطع - يجب أن يبقى مقطع واحد على الأقل.")); return
         if not self.copy_selected(say=False): return
         n = len(self.clipboard)
         self.delete_selected()                                      # Normal = leaves a gap, Ripple = closes it
@@ -1541,8 +1554,8 @@ class Main(QMainWindow):
         self.lbl_thr, self.lbl_ai = QLabel(T("حد الصمت")), QLabel(T("حد الكلام"))
         self.row_thr, self.row_ai = row(self.lbl_thr, self.thr), row(self.lbl_ai, self.ai_thr)
         self.vad_probs, self.vadw = None, None
-        hint = QLabel(T("يشتغل على المقاطع المحددة، وإذا ماكو شي محدد يشتغل على كل المقاطع.\nShift + اسحب من مكان فاضي لرسم مربع تحديد، واسحب المقطع حتى تحرّكه.")); hint.setObjectName("hint"); hint.setWordWrap(True)
-        b_silence = btn(T("✂  شيل الصمت"), self.detect, tip=T("ينطبق على المقاطع المحددة، أو كل المقاطع إذا ماكو شي محدد"))
+        hint = QLabel(T("يعمل على المقاطع المحددة، وإذا لم يكن هناك تحديد يعمل على كل المقاطع.\nShift + اسحب من مكان فارغ لرسم مربع تحديد، واسحب المقطع لتحريكه.")); hint.setObjectName("hint"); hint.setWordWrap(True)
+        b_silence = btn(T("✂  شيل الصمت"), self.detect, tip=T("يُطبَّق على المقاطع المحددة، أو على كل المقاطع إذا لم يكن هناك تحديد"))
         b_silence.setStyleSheet("QPushButton{background:#3daee9;color:#fff;font-weight:bold;padding:8px;border:none;} QPushButton:hover{background:#4db8f0;}")
         self.b_silence = b_silence
         sp, sv = panel(T("إزالة الصمت")); body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(10, 10, 10, 10); bl.setSpacing(8)
@@ -1622,7 +1635,7 @@ class Main(QMainWindow):
         self.autosave_timer.start()
         m = mb.addMenu(T("ملف"))
         m.addAction(T("حفظ  (Ctrl+S)"), self.save); m.addAction(T("حفظ باسم…"), self.save_as)
-        m.addAction(T("فتح…  (Ctrl+O)"), self.open_dialog); m.addAction(T("إضافة فيديو للمشروع…"), self.add_media); m.addAction(T("تصدير…"), self.export); m.addAction(T("تصدير المحدد فقط…"), self.export_selected); m.addAction(T("إزالة ملف من المشروع…"), self.remove_source); m.addAction("Language / اللغة", self.toggle_language); m.addAction(T("اختصارات لوحة المفاتيح"), self.show_shortcuts)
+        m.addAction(T("فتح…  (Ctrl+O)"), self.open_dialog); m.addAction(T("إضافة فيديو للمشروع…"), self.add_media); m.addAction(T("تصدير…"), self.export); m.addAction(T("تصدير المحدد فقط…"), self.export_selected); m.addAction(T("إزالة ملف من المشروع…"), self.remove_source); m.addAction(T("اختصارات لوحة المفاتيح"), self.show_shortcuts)
         m.addSeparator(); m.addAction(T("خروج"), self.close)
         m = mb.addMenu(T("تحرير"))
         m.addAction(T("تراجع  (Ctrl+Z)"), self.tl.undo); m.addAction(T("إعادة  (Ctrl+Shift+Z)"), self.tl.redo); m.addSeparator()
@@ -1635,6 +1648,10 @@ class Main(QMainWindow):
         m.addAction(T("تكبير  (Ctrl+=)"), lambda: self.set_zoom(self.tl.pps * 1.25)); m.addAction(T("تصغير  (Ctrl+-)"), lambda: self.set_zoom(self.tl.pps * 0.8))
         m = mb.addMenu(T("مشروع")); m.addAction(T("شيل الصمت"), self.detect)
         m = mb.addMenu(T("مساعدة")); m.addAction(T("اختصارات لوحة المفاتيح"), self.show_keys); m.addAction(T("التحقق من التحديثات"), lambda: self.check_updates(True)); m.addAction(T("حول البرنامج"), self.show_about)
+        if LANG == "ar":   # Arabic reads right to left: "ملف" stays at the right end, "مساعدة" moves to the left end
+            _acts = mb.actions()
+            for _a in _acts: mb.removeAction(_a)
+            for _a in reversed(_acts): mb.addAction(_a)
 
         for key, fn in (("Space", self.toggle), ("V", lambda: self.pick('select')), ("X", lambda: self.pick('razor')),
                         ("F", self.tl.split_playhead), ("S", self.tl.split_playhead),
@@ -1653,6 +1670,32 @@ class Main(QMainWindow):
             QShortcut(QKeySequence(key), self, activated=fn)
 
         self.timer = QTimer(self); self.timer.setInterval(16); self.timer.timeout.connect(self.tick); self.timer.start()
+        # --- AR | EN switch, top-left. Switching rebuilds the window in the new language and keeps the project. Switching rebuilds the window in the new language and keeps the project.
+        self.lang_btns = {}
+        lang_wrap = QFrame(); lang_wrap.setObjectName("langSwitch")
+        ll = QHBoxLayout(lang_wrap); ll.setContentsMargins(3, 3, 3, 3); ll.setSpacing(2)
+        grp = QButtonGroup(self); grp.setExclusive(True)
+        for code, text in (("ar", "AR"), ("en", "EN")):
+            btn = QPushButton(text); btn.setCheckable(True); btn.setChecked(LANG == code)
+            btn.setCursor(Qt.PointingHandCursor); btn.setFixedSize(40, 22)
+            btn.clicked.connect(lambda _=False, c=code: self.switch_language(c))
+            grp.addButton(btn); ll.addWidget(btn); self.lang_btns[code] = btn
+        lang_wrap.setStyleSheet("#langSwitch{background:#2b2f36;border:1px solid #3a3f47;border-radius:6px;}"
+                                "QPushButton{background:transparent;color:#9aa3ad;border:none;border-radius:4px;font-size:11px;font-weight:600;}"
+                                "QPushButton:hover{color:#e6e9ee;}"
+                                "QPushButton:checked{background:#3daee9;color:#ffffff;}")
+        # same row: AR | EN at the far left. Arabic: menus stay on the right. English: menus move to the left, right after the switch.
+        mb = self.menuBar()
+        row = QWidget(); row.setLayoutDirection(Qt.LeftToRight)
+        rl = QHBoxLayout(row); rl.setContentsMargins(6, 2, 6, 2); rl.setSpacing(8)
+        # the menu bar takes the rest of the row; its items sit at the right (Arabic) or the left (English)
+        rl.addWidget(lang_wrap)
+        mb.setLayoutDirection(Qt.LeftToRight)   # the order is set above, so the bar itself stays left-to-right
+        if LANG == "ar":     # Arabic: the menus sit at the right end of the row
+            rl.addStretch(1); rl.addWidget(mb)
+        else:                # English: the menus sit right after the switch, on the left
+            mb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); rl.addWidget(mb, 1)
+        self.centralWidget().layout().insertWidget(0, row)
         self.zoom.setValue(40); self.update_status(); self.engine_changed(0)
 
     def pause_playback(self):
@@ -1666,7 +1709,7 @@ class Main(QMainWindow):
         txt, ok = ask_text(self, T("اذهب إلى وقت"), T("اكتب الوقت (مثال: 83.456 أو 1:23.456 أو 0:01:23.456):"), f"{self.tl.play_t:.3f}")
         if not ok: return
         t = parse_time(txt)
-        if t is None: return self.status.setText(T("صيغة الوقت مو صحيحة."))
+        if t is None: return self.status.setText(T("صيغة الوقت غير صحيحة."))
         self.pause_playback(); self.seek_comp(round(t, 3))
 
     def show_keys(self):
@@ -1681,7 +1724,7 @@ class Main(QMainWindow):
     def check_updates(self, manual=False):
         self.upd_manual = manual
         if not UPDATE_URL:
-            if manual: QMessageBox.information(self, T("التحديث"), T("التحديث التلقائي مو مفعّل بهذي النسخة."))
+            if manual: QMessageBox.information(self, T("التحديث"), T("التحديث التلقائي غير مفعّل في هذه النسخة."))
             return
         self.upd_check = UpdateChecker(); self.upd_check.found.connect(self.update_found); self.upd_check.start()
 
@@ -1700,12 +1743,12 @@ class Main(QMainWindow):
             if manual: QMessageBox.information(self, T("التحديث"), T('يوجد إصدار جديد {0}.\nالتحديث التلقائي يشتغل بنسخة الـ exe فقط.').format(res['version']))
             return
         notes = str(res.get("notes", "")).strip()
-        txt = T('يوجد إصدار جديد {0} (عندك {1}).\n').format(res['version'], APP_VERSION) + (T('\nشنو الجديد:\n{0}\n').format(notes) if notes else "") + \
-              T("\nتريد تحدّث هسه؟ البرنامج راح يتسكّر ويفتح لحاله بعد التحديث.")
+        txt = T('يتوفر إصدار جديد {0} (الإصدار الحالي {1}).\n').format(res['version'], APP_VERSION) + (T('\nما الجديد:\n{0}\n').format(notes) if notes else "") + \
+              T("\nهل تريد التحديث الآن؟ سيُغلق البرنامج ويُعاد فتحه تلقائياً بعد التحديث.")
         if QMessageBox.question(self, T("تحديث جديد"), txt) != QMessageBox.StandardButton.Yes: return
         if self.dirty and self.path:
             if not self.project_path:
-                return QMessageBox.warning(self, T("التحديث"), T("عندك تعديلات مو محفوظة. احفظ المشروع أول (Ctrl+S) وبعدين حدّث."))
+                return QMessageBox.warning(self, T("التحديث"), T("توجد تعديلات غير محفوظة. احفظ المشروع أولاً (Ctrl+S) ثم حدّث."))
             self.save()
         dlg = QProgressDialog(T("دا ينزّل التحديث…"), T("إلغاء"), 0, 100, self)
         dlg.setWindowTitle(T("التحديث")); dlg.setWindowModality(Qt.WindowModal); dlg.setMinimumDuration(0); dlg.setAutoClose(False); dlg.setValue(0)
@@ -1738,13 +1781,35 @@ class Main(QMainWindow):
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls(): e.acceptProposedAction()
 
-    def toggle_language(self):
-        new = "en" if LANG == "ar" else "ar"
-        QSettings("ملخصين الجدد", "ملخصين الجدد").setValue("lang", new)
-        QMessageBox.information(self, "Language", "Restart the program to apply the new language.\nأعد تشغيل البرنامج لتطبيق اللغة." )
+    def switch_language(self, code):
+        """Rebuilds the window in the chosen language. The project (media, timeline, silence and export settings) is carried over."""
+        global LANG
+        if code == LANG: return
+        busy = [p for p in (self.loader, getattr(self, "proc", None), getattr(self, "pproc", None))
+                if p is not None and (p.isRunning() if hasattr(p, "isRunning") else p.state() != QProcess.NotRunning)]
+        if busy:
+            self.lang_btns[LANG].setChecked(True)
+            return self.status.setText(T("انتظر حتى تنتهي العملية الحالية، ثم بدّل اللغة."))
+        state = os.path.join(tempfile.gettempdir(), "clipcutter_lang_switch.ccproj")
+        has_media = bool(self.path)
+        if has_media: save_project(state, self.project_data())
+        old_path, old_dirty, geo = self.project_path, self.dirty, self.geometry()
+        # only the text changes: the layout direction is kept as it was at launch, so nothing moves on the screen
+        LANG = code
+        QSettings("ملخصين الجدد", "ملخصين الجدد").setValue("lang", code)
+        app = QApplication.instance(); install_qt_translator(app, code)
+        for pl in self.players: pl.stop()
+        self.timer.stop(); self.autosave_timer.stop()
+        new = Main(); new.setGeometry(geo); new.show()
+        if has_media:
+            new.open_project(state)
+            new.project_path, new.dirty = old_path, old_dirty
+            try: os.remove(state)
+            except OSError: pass
+        self.close(); self.deleteLater()
 
     def show_shortcuts(self):
-        QMessageBox.information(self, T("اختصارات لوحة المفاتيح"), SHORTCUTS_TEXT)
+        QMessageBox.information(self, T("اختصارات لوحة المفاتيح"), T(SHORTCUTS_TEXT))
 
     def remove_source(self):
         """Removes a file that was added to the project: its clips leave the timeline and later files move back."""
@@ -1908,7 +1973,7 @@ class Main(QMainWindow):
 
     def detect(self):
         if self.pproc is not None:
-            return self.status.setText(T("استنّى تخلص المعاينة السلسة، بعدين اقص الصمت."))
+            return self.status.setText(T("انتظر حتى تنتهي المعاينة السلسة، ثم اقطع الصمت."))
         if self.audio is None: return self.status.setText(T("افتح ملف أول."))
         if self.vadw and self.vadw.isRunning(): return
         if self.engine.currentIndex() == 0:
@@ -1916,10 +1981,10 @@ class Main(QMainWindow):
         if self.vad_probs is not None: return self.apply_speech(self.vad_segments())     # cached: instant
         try: import onnxruntime  # noqa: F401
         except ImportError:
-            return QMessageBox.information(self, T("المحرّك الذكي"), T("نصّب مكتبة الذكاء الاصطناعي أول:\n\n    pip install onnxruntime\n\nوبعدين اضغط الزر مرة ثانية."))
+            return QMessageBox.information(self, T("المحرّك الذكي"), T("ثبّت مكتبة الذكاء الاصطناعي أولاً:\n\n    pip install onnxruntime\n\nثم اضغط الزر مرة أخرى."))
         if silero_model_path() is None:
-            if QMessageBox.question(self, T("موديل Silero VAD"), T("موديل Silero VAD (حوالي 2 ميغا) مو موجود.\n"
-                                    "تريد تنزّله هسه؟ (يحتاج إنترنت مرة وحدة بس)")) != QMessageBox.StandardButton.Yes: return
+            if QMessageBox.question(self, T("موديل Silero VAD"), T("نموذج Silero VAD (حوالي 2 ميغابايت) غير موجود.\n"
+                                    "هل تريد تنزيله الآن؟ (يحتاج اتصالاً بالإنترنت مرة واحدة فقط)")) != QMessageBox.StandardButton.Yes: return
             try:
                 QApplication.setOverrideCursor(Qt.WaitCursor); download_silero()
             except Exception as e:
@@ -1935,7 +2000,7 @@ class Main(QMainWindow):
         self.vad_probs = res; self.apply_speech(self.vad_segments())
 
     def apply_speech(self, segs):
-        if not segs: return QMessageBox.information(self, "ملخصين الجدد", T("ماكو كلام ينسمع. نزّل حد الكلام (أو حد الصمت)."))
+        if not segs: return QMessageBox.information(self, "ملخصين الجدد", T("لا يوجد كلام مسموع. خفّض حد الكلام (أو حد الصمت)."))
         tl = self.tl
         if self.silence_after is not None and tl.undo_stack and tl.snap() == self.silence_after:
             tl.undo(); tl.sel, tl.sel_tr = set(self.silence_sel[0]), self.silence_sel[1]     # re-apply on the original, not on the cut result
@@ -1943,7 +2008,7 @@ class Main(QMainWindow):
             self.silence_sel = (set(tl.sel), tl.sel_tr)
         had_sel = any(i < len(tl.v) and not tl.v[i][2] for i in tl.sel)
         n = tl.remove_silence(segs)
-        if n < 0: return QMessageBox.information(self, "ملخصين الجدد", T("ماكو شي أسويه (المسار مقفل، أو رح يشيل كل شي)."))
+        if n < 0: return QMessageBox.information(self, "ملخصين الجدد", T("لا يمكن تنفيذ أي إجراء (المسار مقفل، أو سيُزال كل شيء)."))
         self.silence_after = tl.snap()
         if not had_sel: self.fit()
         self.status.setText(T('انشال الصمت من {0} مقطع').format(n) + (T(" (المحدد)") if had_sel else T(" (كل المقاطع)")))
@@ -2180,14 +2245,14 @@ class Main(QMainWindow):
         cb = QComboBox()
         ok = [format_available(f) for f in EXPORT_FORMATS]
         for k, f in enumerate(EXPORT_FORMATS):
-            cb.addItem(f[0] if ok[k] else f[0] + T("  (مو متوفر بنسخة FFmpeg عندك)"))
+            cb.addItem(T(f[0]) if ok[k] else T(f[0]) + T("  (غير متوفر في نسخة FFmpeg المثبتة لديك)"))
             if not ok[k]: cb.model().item(k).setEnabled(False)
         last = st.value("export/format", 0, type=int)                 # start from what you used last time
         cb.setCurrentIndex(last if 0 <= last < len(ok) and ok[last] else next((k for k, v in enumerate(ok) if v), 0))
         lay.addWidget(cb)
         lay.addWidget(QLabel(T("جودة الفيديو (الدقة):")))
         qb = QComboBox()
-        for name, _h in EXPORT_QUALITIES: qb.addItem(name)
+        for name, _h in EXPORT_QUALITIES: qb.addItem(T(name))
         lastq = st.value("export/height", 1080, type=int)
         qb.setCurrentIndex(next((k for k, (_n, h) in enumerate(EXPORT_QUALITIES) if h == lastq), 2))
         lay.addWidget(qb)
@@ -2215,7 +2280,7 @@ class Main(QMainWindow):
         folder = st.value("export/dir", "", type=str)                  # last export folder, else next to the video
         if not folder or not os.path.isdir(folder): folder = os.path.dirname(self.path)
         stem = os.path.splitext(os.path.basename(self.path))[0]       # default name = video name + _summary / _part
-        out, _ = QFileDialog.getSaveFileName(self, T("تصدير"), os.path.join(folder, f"{stem}_{base}.{ext}"), f"{fmt[0]} (*.{ext})")
+        out, _ = QFileDialog.getSaveFileName(self, T("تصدير"), os.path.join(folder, f"{stem}_{base}.{ext}"), f"{T(fmt[0])} (*.{ext})")
         if out and not out.lower().endswith("." + ext): out += "." + ext
         if out: st.setValue("export/dir", os.path.dirname(out))
         return out
@@ -2255,7 +2320,7 @@ class Main(QMainWindow):
 
     def run_jobs(self, jobs, fmt):
         if self.proc and self.proc.state() != QProcess.NotRunning:
-            return self.status.setText(T("في تصدير شغّال هسه، انتظر يخلص أو ألغِه."))
+            return self.status.setText(T("يوجد تصدير قيد التنفيذ الآن، انتظر حتى ينتهي أو ألغِه."))
         has_v, has_a = probe_streams(self.path)
         is_video = fmt[2] == "video"
         if is_video and not has_v:
@@ -2271,7 +2336,7 @@ class Main(QMainWindow):
     def next_job(self):
         if not self.jobs:
             if self.job_total:
-                self.status.setText(T('✅ خلص التصدير ({0} ملف) - {1}').format(self.job_total, self.job_fmt[0]))
+                self.status.setText(T('✅ اكتمل التصدير ({0} ملف) - {1}').format(self.job_total, T(self.job_fmt[0])))
             return
         out, v, a = self.jobs.pop(0)
         self.job_index += 1
@@ -2423,7 +2488,7 @@ class Main(QMainWindow):
         except (OSError, ValueError) as e:
             return QMessageBox.critical(self, T("خطأ"), T('تعذر فتح المشروع:\n{0}').format(e))
         if not os.path.exists(data.get("video", "")):
-            return QMessageBox.warning(self, T("المشروع"), T("ملف الفيديو الأصلي لهذا المشروع مو موجود بنفس المكان."))
+            return QMessageBox.warning(self, T("المشروع"), T("ملف الفيديو الأصلي لهذا المشروع غير موجود في المكان نفسه."))
         self.apply_project(data, path)
     def closeEvent(self, e):
         for pr in (self.pproc, self.proc):
@@ -2490,11 +2555,7 @@ if __name__ == "__main__":
         try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ClipCutter.App")
         except Exception: pass
     app.setLayoutDirection(DIR_RTL)                  # Arabic UI (the timeline / transport are forced back to LTR)
-    try:                                                    # Arabic texts for the standard buttons (OK / Cancel / Yes / No ...)
-        from PySide6.QtCore import QTranslator, QLibraryInfo
-        tr = QTranslator()
-        if tr.load("qtbase_ar", QLibraryInfo.path(QLibraryInfo.TranslationsPath)): app.installTranslator(tr)
-    except Exception: pass
+    install_qt_translator(app, LANG)                       # Qt's standard buttons (OK / Cancel ...) in the chosen language
     ensure_ffmpeg()                                         # offers a winget install if ffmpeg / ffprobe are missing
     picker = ProjectPicker()
     w = Main()
