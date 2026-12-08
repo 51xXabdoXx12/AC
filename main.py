@@ -21,6 +21,7 @@ try: LANG = str(QSettings("ملخصين الجدد", "ملخصين الجدد").
 except Exception: pass
 DIR_RTL = Qt.RightToLeft if LANG == "ar" else Qt.LeftToRight     # layout direction follows the language
 EN = {
+    "لا توجد تحديثات متوفرة.\nأنت تستخدم أحدث إصدار ({0}).": "No updates are available.\nYou are using the latest version ({0}).",
     "يوجد إصدار جديد {0}.\n": "A new version {0} is available.\n",
     "التحديث التلقائي يشتغل بنسخة الـ exe فقط.": "Automatic update works only with the .exe version.",
     "مجلد البرنامج محمي (مثلاً Program Files)، شغّل البرنامج كمسؤول أو حدّثه يدوياً.": "The program folder is protected (for example Program Files). Run the program as administrator or update it manually.",
@@ -403,7 +404,7 @@ def ensure_ffmpeg(parent=None):
     return True
 
 # ------------------------------------------------------------ Auto-update (GitHub Releases or any HTTPS host)
-APP_VERSION = "1.1.1"          # raise this number for every release you publish
+APP_VERSION = "1.1.2"          # raise this number for every release you publish
 UPDATE_URL = "https://github.com/51xXabdoXx12/AC/releases/latest/download/version.json"                # e.g. "https://github.com/USER/REPO/releases/latest/download/version.json"  (empty = updates off)
 
 def ver_tuple(v):
@@ -460,6 +461,7 @@ def install_problem(size):
     return None
 
 class UpdateChecker(QThread):
+    manual = False                                          # set by the person's click; each check carries its own flag
     found = Signal(object)                                  # dict (new version) | None (up to date) | str (error)
     def run(self):
         try: self.found.emit(fetch_update_info())
@@ -1764,23 +1766,24 @@ class Main(QMainWindow):
         return None
 
     def check_updates(self, manual=False):
-        self.upd_manual = manual
         if not UPDATE_URL:
             if manual: QMessageBox.information(self, T("التحديث"), T("التحديث التلقائي غير مفعّل في هذه النسخة."))
             return
         # never replace a check that is still running: destroying a running thread closes the whole program
         if getattr(self, "upd_check", None) is not None and self.upd_check.isRunning():
+            self.upd_check.manual = self.upd_check.manual or manual      # its result will be shown to the person
             if manual: QMessageBox.information(self, T("التحديث"), T("التحقق من التحديثات جارٍ الآن، انتظر لحظة."))
             return
-        self.upd_check = UpdateChecker(); self.upd_check.found.connect(self.update_found); self.upd_check.start()
+        chk = UpdateChecker(); chk.manual = manual
+        chk.found.connect(lambda r, c=chk: self.update_found(r, c.manual))
+        self.upd_check = chk; chk.start()
 
-    def update_found(self, res):
-        manual = self.upd_manual
+    def update_found(self, res, manual=False):
         if isinstance(res, str):
             if manual: QMessageBox.warning(self, T("التحديث"), T("تعذر التحقق من التحديثات:\n") + res)
             return
         if res is None:
-            if manual: QMessageBox.information(self, T("التحديث"), T('أنت على آخر إصدار ({0}).').format(APP_VERSION))
+            if manual: QMessageBox.information(self, T("التحديث"), T('لا توجد تحديثات متوفرة.\nأنت تستخدم أحدث إصدار ({0}).').format(APP_VERSION))
             return
         if res.get("_pending"):                                 # announced, but the zip is not downloadable yet
             if manual: QMessageBox.information(self, T("التحديث"), T('الإصدار {0} اننشر، بس ملفه لسه يتجهز بالسيرفر (ياخذ كم دقيقة).\nجرّب مرة ثانية بعد شوي.').format(res['version']))
