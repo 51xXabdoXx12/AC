@@ -1768,6 +1768,10 @@ class Main(QMainWindow):
         if not UPDATE_URL:
             if manual: QMessageBox.information(self, T("التحديث"), T("التحديث التلقائي غير مفعّل في هذه النسخة."))
             return
+        # never replace a check that is still running: destroying a running thread closes the whole program
+        if getattr(self, "upd_check", None) is not None and self.upd_check.isRunning():
+            if manual: QMessageBox.information(self, T("التحديث"), T("التحقق من التحديثات جارٍ الآن، انتظر لحظة."))
+            return
         self.upd_check = UpdateChecker(); self.upd_check.found.connect(self.update_found); self.upd_check.start()
 
     def update_found(self, res):
@@ -2592,6 +2596,22 @@ class ProjectPicker(QDialog):
 if __name__ == "__main__":
     QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedStates))    # Latin digits + "." in every number field
     app = QApplication(sys.argv); app.setStyle("Fusion"); app.setStyleSheet(DARK)
+    def _unexpected_error(exc_type, exc, tb):
+        """An error inside a button or a background signal must not silently close the program: log it and show it."""
+        import traceback
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        try:
+            with open(os.path.join(tempfile.gettempdir(), "clipcutter_error.log"), "a", encoding="utf-8") as f:
+                f.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S") + "\n" + text + "\n")
+        except OSError: pass
+        try: QMessageBox.critical(None, "ClipCutter", T("صار خطأ غير متوقع، والبرنامج يبقى مفتوحاً.\nالتفاصيل محفوظة في:\n") + os.path.join(tempfile.gettempdir(), "clipcutter_error.log") + "\n\n" + str(exc))
+        except Exception: pass
+    sys.excepthook = _unexpected_error
+    # a crash the Python side cannot catch (native) is written here with the stack of every thread
+    import faulthandler
+    global _crash_log
+    _crash_log = open(os.path.join(tempfile.gettempdir(), "clipcutter_crash.log"), "a", encoding="utf-8")
+    faulthandler.enable(file=_crash_log, all_threads=True)
     app.setLayoutDirection(DIR_RTL)
     icon = QIcon()
     for base in (getattr(sys, "_MEIPASS", None), HERE, os.path.dirname(sys.executable)):
